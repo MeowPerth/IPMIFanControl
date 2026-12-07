@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ipmfan-daemon.py 纯函数测试（不需要 NAS / IPMI / sysfs）。
+
+运行：python3 -m unittest discover -s tests -v
+"""
+import importlib.util
+import os
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DAEMON = os.path.join(ROOT, "src", "bin", "ipmfan-daemon.py")
+
+
+def load_daemon():
+    spec = importlib.util.spec_from_file_location("ipmfan_daemon", DAEMON)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+D = load_daemon()
+
+
+class InterpTest(unittest.TestCase):
+    CURVE = [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]
+
+    def test_below_first_point_clamps(self):
+        self.assertEqual(D.interp_duty(self.CURVE, 10), 30)
+        self.assertEqual(D.interp_duty(self.CURVE, 29.9), 30)
+
+    def test_above_last_point_clamps(self):
+        self.assertEqual(D.interp_duty(self.CURVE, 95), 100)
+
+    def test_exact_point(self):
+        self.assertEqual(D.interp_duty(self.CURVE, 50), 55)
+        self.assertEqual(D.interp_duty(self.CURVE, 80), 100)
+
+    def test_midpoint_interpolation(self):
+        # 45°C 在 40→50 之间：40 + (55-40)*(5/10) = 47.5
+        self.assertAlmostEqual(D.interp_duty(self.CURVE, 45), 47.5)
+
+    def test_empty_curve(self):
+        self.assertIsNone(D.interp_duty([], 50))
+
+    def test_single_point(self):
+        self.assertEqual(D.interp_duty([[60, 80]], 10), 80)
+        self.assertEqual(D.interp_duty([[60, 80]], 90), 80)
+
+
+class ValidateCurveTest(unittest.TestCase):
+    def test_valid_sorted_and_clamped(self):
+        pts = D.validate_curve([[50, 55], [30, 30], [40, 40]])
+        self.assertEqual(pts, [[30, 30], [40, 40], [50, 55]])
+
+    def test_monotonic_violation_rejected(self):
+        with self.assertRaises(ValueError):
+            D.validate_curve([[40, 60], [50, 40]])     # 温度升、duty 降
+
+    def test_out_of_range_rejected(self):
+        with self.assertRaises(ValueError):
+            D.validate_curve([[130, 50]])               # 温度 >120
+        with self.assertRaises(ValueError):
+            D.validate_curve([[40, 150]])               # duty >100
+
+    def test_empty_rejected(self):
+        with self.assertRaises(ValueError):
+            D.validate_curve([])
+
+    def test_bad_shape_rejected(self):
+        with self.assertRaises(ValueError):
+            D.validate_curve([[30]])                    # 缺 duty
+        with self.assertRaises(ValueError):
+            D.validate_curve("nope")
+
+
+class SlugTest(unittest.TestCase):
+    def test_special_labels(self):
+        self.assertEqual(D._slug("Package id 0"), "pkg")
+        self.assertEqual(D._slug("PECI Agent 0"), "peci")
+
+    def test_core_labels(self):
+        self.assertEqual(D._slug("Core 3"), "core3")
+
+    def test_generic_labels(self):
+        self.assertEqual(D._slug("SYSTIN"), "systin")
+        self.assertEqual(D._slug("MAC Temperature"), "eth1")   # 特判
+        self.assertEqual(D._slug("Some Sensor"), "somesensor")
+
+    def test_fallback_when_empty(self):
+        self.assertEqual(D._slug("!!!"), "temp")
+
+
+if __name__ == "__main__":
+    unittest.main()

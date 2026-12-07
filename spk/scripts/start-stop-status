@@ -1,28 +1,96 @@
 #!/bin/sh
-# IPMI Fan Control 服务脚本（DSM 要求套件具备该脚本）
+# IPMI Fan Control start/stop/status/log
 #
-# 本套件没有守护进程：风扇/温度由 api.cgi 按需读取，不存在常驻后台任务。
-# 因此这里只维持 DSM 的服务语义——start/stop 幂等成功，status 恒为可用，
-# 保证套件在「套件中心」中的状态与安装、启停、升级流程正常。
+# 1.0.0-0009 起有真正的后台守护进程（ipmfan-daemon.py）：
+#   · sysfs 实时读（风扇/温度）+ IPMI 模式/duty 读 + 曲线调速引擎
+#   · unix socket 供 api.cgi 代理
+# 本脚本以套件用户运行（conf/privilege run-as=package → sc-ipmifancontrol），
+# 语义对齐 spksrc 通用脚本：PID 文件、TERM→20s→KILL、日志轮转。
 DNAME="${SYNOPKG_PKGNAME:-ipmifancontrol}"
 [ -n "${SYNOPKG_PKGVAR}" ] || SYNOPKG_PKGVAR="/var/packages/${DNAME}/var"
+[ -n "${SYNOPKG_PKGDEST}" ] || SYNOPKG_PKGDEST="/var/packages/${DNAME}/target"
+
+SERVICE_COMMAND="python3 ${SYNOPKG_PKGDEST}/bin/ipmfan-daemon.py"
+LOG_FILE="${SYNOPKG_PKGVAR}/ipmfan-daemon.log"
+PID_FILE="${SYNOPKG_PKGVAR}/ipmfan-daemon.pid"
+
+daemon_status ()
+{
+    [ -r "${PID_FILE}" ] || return 1
+    _pid=$(cat "${PID_FILE}" 2>/dev/null)
+    [ -n "${_pid}" ] || return 1
+    kill -0 "${_pid}" 2>/dev/null
+}
+
+call_func ()
+{
+    FUNC=$1
+    if command -v "${FUNC}" >/dev/null 2>&1; then
+        echo "Begin ${FUNC}" >> "${LOG_FILE}"
+        eval "${FUNC}" >> "${LOG_FILE}" 2>&1
+        echo "End ${FUNC}" >> "${LOG_FILE}"
+    fi
+}
 
 case "$1" in
     start)
+        if daemon_status; then
+            echo "${DNAME} is already running" >> "${LOG_FILE}"
+            exit 0
+        fi
+        # socket 目录：daemon 自己也会 makedirs，这里预建并放权，
+        # 避免首次启动时目录属主问题
+        mkdir -p "${SYNOPKG_PKGVAR}/http" 2>/dev/null
+        chmod 0770 "${SYNOPKG_PKGVAR}/http" 2>/dev/null
+        # 服务日志封顶 256KiB：超限保留尾部
+        if [ -f "${LOG_FILE}" ] && [ "$(wc -c < "${LOG_FILE}" 2>/dev/null || echo 0)" -gt 262144 ]; then
+            tail -c 131072 "${LOG_FILE}" > "${LOG_FILE}.tmp" 2>/dev/null \
+                && mv -f "${LOG_FILE}.tmp" "${LOG_FILE}"
+        fi
+        date >> "${LOG_FILE}"
+        echo "Starting ${DNAME} daemon ..." >> "${LOG_FILE}"
+        ${SERVICE_COMMAND} >> "${LOG_FILE}" 2>&1 &
+        echo $! > "${PID_FILE}"
+        sleep 2
+        if ! daemon_status; then
+            echo "ERROR: ${DNAME} daemon failed to start" >> "${LOG_FILE}"
+            rm -f "${PID_FILE}"
+            exit 1
+        fi
+        echo "${DNAME} daemon started (pid $(cat "${PID_FILE}"))" >> "${LOG_FILE}"
         exit 0
         ;;
     stop)
+        if ! daemon_status; then
+            echo "${DNAME} is not running" >> "${LOG_FILE}"
+            rm -f "${PID_FILE}"
+            exit 0
+        fi
+        echo "Stopping ${DNAME} daemon ..." >> "${LOG_FILE}"
+        kill -TERM "$(cat "${PID_FILE}")" 2>/dev/null
+        _i=0
+        while daemon_status && [ "${_i}" -lt 20 ]; do
+            sleep 1; _i=$((_i + 1))
+        done
+        if daemon_status; then
+            kill -KILL "$(cat "${PID_FILE}")" 2>/dev/null
+        fi
+        rm -f "${PID_FILE}"
         exit 0
         ;;
     status)
-        # 无本地服务：套件文件就位即视为可用
-        [ -x "${SYNOPKG_PKGDEST}/ui/api.cgi" ] && exit 0
-        exit 0
+        if daemon_status; then
+            echo "${DNAME} is running"
+            exit 0
+        fi
+        echo "${DNAME} is not running"
+        exit 3
         ;;
     log)
-        _log="${SYNOPKG_PKGVAR}/api.log"
-        [ -r "${_log}" ] && tail -n 100 "${_log}"
+        if [ -r "${LOG_FILE}" ]; then
+            tail -n 100 "${LOG_FILE}"
+        fi
         exit 0
         ;;
 esac
-exit 0
+exit 1

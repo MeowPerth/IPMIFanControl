@@ -2,19 +2,22 @@
 # -*- coding: utf-8 -*-
 """IPMI Fan Control CGI（部署为 /webman/3rdparty/ipmifancontrol/api.cgi）
 
-与 IP-Monitor-DSM 的 api.cgi 同一定位：DSM 托管的同源 CGI，被应用窗口内的页面调用。
-区别只在于本套件**不需要守护进程**——风扇转速/温度是按需读取的，每次请求一次性
-批量调用 ipmitool（转 root 走 spm-exec），把结果整理成 JSON 返回。
+DSM 托管的同源 CGI，被应用窗口内的页面调用。1.0.0-0009 起职责调整为：
+**鉴权 + daemon 代理**——读操作拿 daemon 的内存缓存（sysfs 实时数据，<5ms 返回），
+写操作（模式/转速/BMC 复位）转给 daemon 执行；daemon 不在时优雅降级为直读
+（旧行为：每次请求现跑 ipmitool，~200ms）。
 
-协议：GET/POST，action=status|set_mode|set_duty|config|config_put
+协议：GET/POST，action=status|set_mode|set_duty|bmc_reset|config|config_put
 输出：恒为 HTTP 200 + JSON，成败由 body 的 error 字段表达（规避 CGI Status 头兼容性）。
 鉴权：① DSM 会话（官方 authenticate.cgi）② 安装期实例 token（请求头 / Cookie）。
 """
+import http.client
 import hmac
 import json
 import os
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -28,13 +31,25 @@ PKG_NAME = "ipmifancontrol"
 MODES = {"standard": 0x00, "full_speed": 0x01, "optimal": 0x02, "heavy_io": 0x04}
 MODE_BY_HEX = {v: k for k, v in MODES.items()}
 
+# 本板（SA6400）实测映射：zone0 驱动 CPU_FAN1+CPU_FAN2，zone1 驱动 SYS_FAN3
+ZONE_FANS = {"zone0": ("CPU_FAN1", "CPU_FAN2"), "zone1": ("SYS_FAN3",)}
+
 DEFAULT_CONFIG = {
+    "poll_interval": 5,
+    "active_mode": "full_speed",
     "refresh_seconds": 10,
     "auto_refresh": True,
     "temp_warn_c": 50,
     "temp_crit_c": 70,
+    "zones": {
+        "zone0": {"temp_source": "pkg",
+                  "curve": [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]},
+        "zone1": {"temp_source": "systin",
+                  "curve": [[35, 30], [45, 45], [55, 60], [65, 80], [75, 100]]},
+    },
 }
 CONFIG_LIMITS = {          # 字段 -> (最小, 最大)
+    "poll_interval": (5, 3600),
     "refresh_seconds": (5, 3600),
     "temp_warn_c": (0, 120),
     "temp_crit_c": (0, 150),
@@ -104,6 +119,38 @@ def find_spm_exec():
     return None
 
 
+# --------------------------------------------------------------------------- daemon 代理
+class UnixConn(http.client.HTTPConnection):
+    """到 daemon unix socket 的连接（AF_UNIX）。"""
+
+    def __init__(self, path, timeout=30):
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._path)
+        self.sock = s
+
+
+def daemon_call(method, path, body=None):
+    """向 daemon 发请求，返回解析后的 JSON；连不上抛 OSError（调用方降级）。"""
+    sock = os.path.join(var_dir(), "http", "ipmfan.sock")
+    conn = UnixConn(sock)
+    headers = {"Connection": "close"}
+    payload = None
+    if body is not None:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+        headers["Content-Length"] = str(len(payload))
+    conn.request(method, path, body=payload, headers=headers)
+    resp = conn.getresponse()
+    data = resp.read()
+    conn.close()
+    return json.loads(data.decode("utf-8", "replace"))
+
+
 # --------------------------------------------------------------------------- 鉴权
 def _cookie_token():
     cookies = os.environ.get("HTTP_COOKIE", "") or ""
@@ -146,7 +193,7 @@ def authorized():
     return token_ok() or bool(session_user())
 
 
-# --------------------------------------------------------------------------- IPMI
+# --------------------------------------------------------------------------- IPMI（降级直读路径）
 READ_ALL = """\
 echo '==FAN_MODE=='
 __IPMITOOL__ raw 0x30 0x45 0x00 2>&1
@@ -197,21 +244,6 @@ def _first_byte(text):
     return int(m.group(1), 16) if m else None
 
 
-def _parse_mc_info(text):
-    """从 `ipmitool mc info` 取厂商 / 固件版本，供「运行环境」卡展示。"""
-    out = {}
-    for line in (text or "").splitlines():
-        if ":" not in line:
-            continue
-        key, _, value = line.partition(":")
-        key, value = key.strip(), value.strip()
-        if key == "Manufacturer Name":
-            out["manufacturer"] = value
-        elif key == "Firmware Revision":
-            out["firmware"] = value
-    return out
-
-
 def _parse_sdr(text, unit_pattern):
     """解析 `ipmitool sdr` 的竖线表格：第 1 列是名称，含单位的列是读数。"""
     rows = []
@@ -235,6 +267,21 @@ def _parse_sdr(text, unit_pattern):
     return rows
 
 
+def _parse_mc_info(text):
+    """从 `ipmitool mc info` 取厂商 / 固件版本，供「运行环境」卡展示。"""
+    out = {}
+    for line in (text or "").splitlines():
+        if ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if key == "Manufacturer Name":
+            out["manufacturer"] = value
+        elif key == "Firmware Revision":
+            out["firmware"] = value
+    return out
+
+
 def read_all(set_cmd=""):
     started = time.time()
     script = ("echo '==SET=='\n" + set_cmd + "\n" if set_cmd else "") + READ_ALL
@@ -254,36 +301,88 @@ def read_all(set_cmd=""):
              for name, val in _parse_sdr(sec.get("TEMP_SDR", ""), r"degrees?\s*C|°C")
              if val is not None]
 
+    cfg = load_config()
     return {
         "ok": True,
         "supported": mode_byte in MODE_BY_HEX or bool(fans),
+        "active_mode": cfg.get("active_mode"),
         "fan_mode": MODE_BY_HEX.get(mode_byte),
+        "bmc_mode_byte": "%02x" % mode_byte if mode_byte is not None else None,
         "duties": duties,
+        "zones": _fallback_zones(cfg, fans, temps),
         "fans": fans,
         "temps": temps,
+        "temp_sources": [],                    # 降级路径不枚举 sysfs id
         "bmc": _parse_mc_info(sec.get("MC_INFO", "")),
+        "ipmi_error": None,
         "ipmitool": ipmitool,
         "spm_exec": spm,
+        "poll_interval": cfg.get("poll_interval"),
         "duration_ms": int((time.time() - started) * 1000),
+        "uptime_s": None,
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 
+def _fallback_zones(cfg, fans, temps):
+    """daemon 不在时的降级 zones：曲线/温度源来自配置，实时值尽力而为。"""
+    out = {}
+    for zone in ("zone0", "zone1"):
+        z = (cfg.get("zones") or {}).get(zone) or {}
+        fan_names = ZONE_FANS[zone]
+        rpm = [next((f["rpm"] for f in fans if f["name"] == n), None)
+               for n in fan_names]
+        out[zone] = {"temp_source": z.get("temp_source", ""),
+                     "temp": temps[0]["value"] if temps else None,
+                     "target_duty": None,
+                     "last_written": None,
+                     "curve": z.get("curve") or [],
+                     "fans": list(fan_names),
+                     "rpm": rpm}
+    return out
+
+
 # --------------------------------------------------------------------------- 配置
 def load_config():
-    cfg = dict(DEFAULT_CONFIG)
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     try:
         with open(os.path.join(var_dir(), "config.json"), "r", encoding="utf-8") as f:
             stored = json.load(f)
         if isinstance(stored, dict):
-            cfg.update({k: stored[k] for k in DEFAULT_CONFIG if k in stored})
+            for key, value in stored.items():
+                if key == "zones" and isinstance(value, dict):
+                    for zone in ("zone0", "zone1"):
+                        if isinstance(value.get(zone), dict):
+                            cfg["zones"][zone].update(value[zone])
+                elif key in cfg:
+                    cfg[key] = value
     except (OSError, ValueError):
         pass
     return cfg
 
 
+def validate_curve(points):
+    if not isinstance(points, list) or not points:
+        raise ValueError("曲线至少需要一个点")
+    out = []
+    for p in points:
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise ValueError("曲线点必须是 [温度, 占空比]")
+        t, d = float(p[0]), float(p[1])
+        if not 0 <= t <= 120:
+            raise ValueError("温度点超出 0-120°C：%s" % t)
+        if not 0 <= d <= 100:
+            raise ValueError("占空比超出 0-100%%：%s" % d)
+        out.append([t, d])
+    out.sort(key=lambda x: x[0])
+    for (t1, d1), (t2, d2) in zip(out, out[1:]):
+        if d2 < d1:
+            raise ValueError("曲线必须随温度单调不下降（%s°→%s° 处下降）" % (t1, t2))
+    return out
+
+
 def sanitize_config(payload):
-    """白名单 + 范围收敛；危险温度必须高于告警温度。"""
+    """白名单 + 范围收敛；危险温度必须高于告警温度；曲线单调不下降。"""
     cfg = load_config()
     for key, (lo, hi) in CONFIG_LIMITS.items():
         if key in payload:
@@ -293,8 +392,21 @@ def sanitize_config(payload):
                 raise ValueError("%s 必须是整数" % key)
     if "auto_refresh" in payload:
         cfg["auto_refresh"] = bool(payload["auto_refresh"])
+    if payload.get("active_mode") in list(MODES) + ["curve"]:
+        cfg["active_mode"] = payload["active_mode"]
     if cfg["temp_crit_c"] <= cfg["temp_warn_c"]:
         raise ValueError("危险温度必须高于告警温度")
+    zones = payload.get("zones")
+    if isinstance(zones, dict):
+        for zone in ("zone0", "zone1"):
+            if not isinstance(zones.get(zone), dict):
+                continue
+            z = zones[zone]
+            if isinstance(z.get("temp_source"), str) and z["temp_source"]:
+                cfg["zones"][zone]["temp_source"] = z["temp_source"]
+            if "curve" in z:
+                cfg["zones"][zone]["curve"] = validate_curve(z["curve"])
+    save_config(cfg)
     return cfg
 
 
@@ -342,6 +454,82 @@ def parse_payload(raw, form):
     return {k: v[0] for k, v in form.items()}
 
 
+def direct_route(action, method, payload):
+    """daemon 不可用时的降级：现跑 ipmitool（0009 之前的行为）。"""
+    if action == "status":
+        emit(read_all())
+    elif action == "config":
+        emit({"ok": True, "config": load_config()})
+    elif action == "config_put":
+        if method != "POST":
+            return fail("method not allowed")
+        emit({"ok": True, "config": sanitize_config(payload or {})})
+    elif action == "set_mode":
+        if method != "POST":
+            return fail("method not allowed")
+        mode = (payload or {}).get("mode")
+        if mode == "curve":
+            cfg = load_config()
+            cfg["active_mode"] = "curve"
+            save_config(cfg)
+            emit(read_all())
+        elif mode in MODES:
+            cfg = load_config()
+            cfg["active_mode"] = mode
+            save_config(cfg)
+            emit(read_all("__IPMITOOL__ raw 0x30 0x45 0x01 0x%02x 2>&1" % MODES[mode]))
+        else:
+            fail("未知的风扇模式：%s" % mode)
+    elif action == "set_duty":
+        if method != "POST":
+            return fail("method not allowed")
+        try:
+            zone = int((payload or {}).get("zone", 0))
+            percent = int((payload or {}).get("percent", 0))
+        except (TypeError, ValueError):
+            return fail("zone / percent 必须是整数")
+        if zone not in (0, 1):
+            return fail("zone 只能是 0 或 1")
+        if not 0 <= percent <= 100:
+            return fail("percent 必须在 0-100 之间")
+        emit(read_all("__IPMITOOL__ raw 0x30 0x70 0x66 0x01 0x%02x 0x%02x 2>&1"
+                      % (zone, percent)))
+    elif action == "bmc_reset":
+        if method != "POST":
+            return fail("method not allowed")
+        kind = (payload or {}).get("type") or "warm"
+        if kind not in ("warm", "cold"):
+            return fail("未知的复位类型：%s" % kind)
+        sec, _, _ = _sections("__IPMITOOL__ mc reset %s 2>&1" % kind)
+        msg = (sec.get("RESET") or "").strip()
+        if msg and SET_ERROR_RE.search(msg):
+            return fail("BMC 复位失败：%s" % msg.splitlines()[0])
+        emit({"ok": True, "reset": kind,
+              "message": msg or "Reset triggered via %s reset" % kind})
+
+
+def daemon_route(action, method, payload):
+    """把请求转给 daemon；返回 True=已处理，False=daemon 不可达。"""
+    routes = {
+        "status":     ("GET", "/status", None),
+        "config":     ("GET", "/config", None),
+        "config_put": ("POST", "/config_put", "all"),
+        "set_mode":   ("POST", "/set_mode", "all"),
+        "set_duty":   ("POST", "/set_duty", "all"),
+        "bmc_reset":  ("POST", "/bmc_reset", "all"),
+    }
+    route = routes.get(action)
+    if not route:
+        return False
+    m, path, body_mode = route
+    body = payload if body_mode == "all" else None
+    try:
+        emit(daemon_call(m, path, body))
+        return True
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+
+
 def main():
     method = os.environ.get("REQUEST_METHOD", "GET").upper()
     form = urllib.parse.parse_qs(os.environ.get("QUERY_STRING", ""), keep_blank_values=True)
@@ -363,7 +551,8 @@ def main():
     action = (merged.get("action") or [""])[0]
     ACTION[0] = action or "-"
 
-    if action not in ("status", "set_mode", "set_duty", "config", "config_put", "bmc_reset"):
+    allowed = ("status", "set_mode", "set_duty", "bmc_reset", "config", "config_put")
+    if action not in allowed:
         fail("unknown action: %s" % (action or "(empty)"))
         return
 
@@ -372,61 +561,13 @@ def main():
         return
 
     try:
-        if action == "status":
-            emit(read_all())
-
-        elif action == "config":
-            emit({"ok": True, "config": load_config()})
-
-        elif action == "bmc_reset":
-            if method != "POST":
-                return fail("method not allowed")
-            payload = parse_payload(raw, merged)
-            if not isinstance(payload, dict):
-                return fail("payload 必须是对象")
-            kind = payload.get("type") or "warm"
-            if kind not in ("warm", "cold"):
-                return fail("未知的复位类型：%s" % kind)
-            # 复位后 KCS 会短暂失联（warm 数秒 / cold 约 30-60s），
-            # 不在同一次调用里读回状态——由页面随后轮询 status 恢复。
-            sec, _, _ = _sections("echo '==RESET=='\n"
-                                  "__IPMITOOL__ mc reset %s 2>&1" % kind)
-            msg = (sec.get("RESET") or "").strip()
-            if msg and SET_ERROR_RE.search(msg):
-                return fail("BMC 复位失败：%s" % msg.splitlines()[0])
-            emit({"ok": True, "reset": kind,
-                  "message": msg or "Reset triggered via %s reset" % kind})
-
-        elif action in ("set_mode", "set_duty", "config_put"):
-            if method != "POST":
-                return fail("method not allowed")
-            payload = parse_payload(raw, merged)
-            if not isinstance(payload, dict):
-                return fail("payload 必须是对象")
-
-            if action == "config_put":
-                emit({"ok": True, "config": save_config(sanitize_config(payload))})
-                return
-
-            if action == "set_mode":
-                mode = payload.get("mode")
-                if mode not in MODES:
-                    return fail("未知的风扇模式：%s" % mode)
-                emit(read_all("__IPMITOOL__ raw 0x30 0x45 0x01 0x%02x 2>&1" % MODES[mode]))
-                return
-
-            try:
-                zone = int(payload.get("zone", 0))
-                percent = int(payload.get("percent", 0))
-            except (TypeError, ValueError):
-                return fail("zone / percent 必须是整数")
-            if zone not in (0, 1):
-                return fail("zone 只能是 0 或 1")
-            if not 0 <= percent <= 100:
-                return fail("percent 必须在 0-100 之间")
-            emit(read_all("__IPMITOOL__ raw 0x30 0x70 0x66 0x01 0x%02x 0x%02x 2>&1"
-                          % (zone, percent)))
-
+        payload = parse_payload(raw, merged) if action in ("set_mode", "set_duty",
+                                                           "config_put", "bmc_reset") else {}
+        if not isinstance(payload, dict):
+            return fail("payload 必须是对象")
+        if daemon_route(action, method, payload):
+            return
+        direct_route(action, method, payload)
     except (ValueError, RuntimeError) as exc:
         fail(str(exc))
     except Exception as exc:                  # 兜底：绝不把 500/堆栈抛给页面

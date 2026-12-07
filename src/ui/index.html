@@ -47,7 +47,7 @@ h1 .logo{width:26px;height:26px;border-radius:7px;object-fit:contain;flex:none}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 @media (max-width:720px){.grid{grid-template-columns:1fr}}
 .grid .card{margin-bottom:0}
-.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.modes{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
 @media (max-width:640px){.modes{grid-template-columns:repeat(2,1fr)}}
 .mode{position:relative;text-align:left;padding:11px 13px 10px;border-radius:9px;
   border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer;
@@ -68,6 +68,28 @@ h1 .logo{width:26px;height:26px;border-radius:7px;object-fit:contain;flex:none}
 .duty-row .val{text-align:right;font-family:var(--mono);font-size:13px;font-weight:600}
 .duty-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .duty-tip{font-size:11px;color:var(--muted)}
+/* 曲线面板（active_mode=curve 时显示） */
+.curve{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:none}
+.curve.show{display:block}
+.zone-box{border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:10px;background:var(--bg)}
+.zone-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+.zone-head .zone-title b{font-size:13px}
+.zone-head .zone-sub{font-size:11px;color:var(--muted);margin-left:6px}
+.zone-head .src-lab{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0}
+.zone-head select{font:inherit;font-size:12px;color:var(--text);background:var(--card);
+  border:1px solid var(--line);border-radius:6px;padding:4px 8px;cursor:pointer}
+.zone-head .live{margin-left:auto;font-size:12px;color:var(--muted)}
+.zone-head .live b{font-family:var(--mono);color:var(--text)}
+.pts{display:flex;flex-wrap:wrap;gap:8px}
+.pt{display:inline-flex;align-items:center;gap:5px;background:var(--card);border:1px solid var(--line);
+  border-radius:7px;padding:4px 8px;font-size:12px;color:var(--muted)}
+.pt input{width:52px;font:inherit;font-size:12px;color:var(--text);background:var(--bg);
+  border:1px solid var(--line);border-radius:5px;padding:3px 6px;text-align:right}
+.pt input:focus{outline:none;border-color:var(--accent)}
+.pt .pt-x{border:none;background:none;color:var(--muted);cursor:pointer;font-size:13px;padding:0 2px}
+.pt .pt-x:hover{color:var(--err)}
+.zone-foot{display:flex;gap:10px;margin-top:10px}
+.zone-foot button{padding:5px 12px;font-size:12px}
 .tbl{width:100%;border-collapse:collapse}
 .tbl th{font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);
   text-align:left;font-weight:600;padding:0 0 8px}
@@ -158,6 +180,8 @@ input:focus{outline:none;border-color:var(--accent)}
           <span class="zh" data-i18n="mode_full">全速</span><span class="en">Full Speed</span></button>
         <button class="mode" data-mode="heavy_io">
           <span class="zh" data-i18n="mode_heavy">重IO</span><span class="en">Heavy I/O</span></button>
+        <button class="mode" data-mode="curve">
+          <span class="zh" data-i18n="mode_curve">曲线</span><span class="en">Curve</span></button>
       </div>
       <div class="duty" id="dutyPanel">
         <div class="duty-row">
@@ -174,6 +198,37 @@ input:focus{outline:none;border-color:var(--accent)}
           <span class="duty-tip" data-i18n="dutyTip">转速仅在全速模式下生效</span>
           <button class="primary" id="btnDuty" data-i18n="applyDuty">应用转速</button>
         </div>
+      </div>
+      <div class="curve" id="curvePanel">
+        <div class="zone-box">
+          <div class="zone-head">
+            <span class="zone-title"><b>Zone 0</b><span class="zone-sub" id="zone0fans">CPU_FAN1 + CPU_FAN2</span></span>
+            <label class="src-lab"><span data-i18n="tempSource">温度源</span>
+              <select id="src0"></select></label>
+            <span class="live"><span data-i18n="liveNow">当前</span> <b id="liveT0">—</b> →
+              <span data-i18n="liveTarget">目标</span> <b id="liveD0">—</b>%</span>
+          </div>
+          <div class="pts" id="pts0"></div>
+          <div class="zone-foot">
+            <button type="button" id="addPt0" data-i18n="addPoint">＋ 加点</button>
+            <button type="button" class="primary" id="saveCurve0" data-i18n="saveCurve">保存曲线</button>
+          </div>
+        </div>
+        <div class="zone-box">
+          <div class="zone-head">
+            <span class="zone-title"><b>Zone 1</b><span class="zone-sub" id="zone1fans">SYS_FAN3</span></span>
+            <label class="src-lab"><span data-i18n="tempSource">温度源</span>
+              <select id="src1"></select></label>
+            <span class="live"><span data-i18n="liveNow">当前</span> <b id="liveT1">—</b> →
+              <span data-i18n="liveTarget">目标</span> <b id="liveD1">—</b>%</span>
+          </div>
+          <div class="pts" id="pts1"></div>
+          <div class="zone-foot">
+            <button type="button" id="addPt1" data-i18n="addPoint">＋ 加点</button>
+            <button type="button" class="primary" id="saveCurve1" data-i18n="saveCurve">保存曲线</button>
+          </div>
+        </div>
+        <div class="duty-tip" data-i18n="curveTip">曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。点必须随温度单调不下降。</div>
       </div>
     </div>
 
@@ -206,11 +261,15 @@ input:focus{outline:none;border-color:var(--accent)}
           <div class="row2">
             <div><label data-i18n="interval">自动刷新间隔（秒，≥5）</label>
               <input type="number" id="f_refresh" min="5" max="3600" step="1"></div>
+            <div><label data-i18n="pollInterval">后台轮询间隔（秒，≥5）</label>
+              <input type="number" id="f_poll" min="5" max="3600" step="1"></div>
+          </div>
+          <div class="row2">
             <div><label data-i18n="warnC">温度告警阈值（°C）</label>
               <input type="number" id="f_warn" min="0" max="120" step="1"></div>
+            <div><label data-i18n="critC">温度危险阈值（°C）</label>
+              <input type="number" id="f_crit" min="0" max="150" step="1"></div>
           </div>
-          <label data-i18n="critC">温度危险阈值（°C）</label>
-          <input type="number" id="f_crit" min="0" max="150" step="1">
           <div class="check"><input type="checkbox" id="f_auto">
             <span data-i18n="autoRefresh">自动刷新</span></div>
         </fieldset>
@@ -277,6 +336,11 @@ const I18N = {
     bmcTitle:"BMC 控制", resetWarm:"热复位", resetCold:"冷复位",
     resetTip:"热复位秒级完成、保留 BMC 运行状态；冷复位相当于 BMC 断电重启（约 30–60 秒不可用，期间风扇可能短暂全速）。复位后页面会自动重新读取。",
     resetting:"复位中…", resetDone:"BMC 已复位", resetBack:"BMC 已恢复",
+    mode_curve:"曲线", tempSource:"温度源", addPoint:"＋ 加点", saveCurve:"保存曲线",
+    liveNow:"当前", liveTarget:"目标",
+    curveTip:"曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。点必须随温度单调不下降。",
+    pollInterval:"后台轮询间隔（秒，≥5）",
+    curveSaved:"曲线已保存", srcChanged:"温度源已切换", curveInvalid:"曲线点需随温度单调不下降",
     duration:"本次读取耗时", lastRead:"上次读取",
     needLogin:"需要登录 DSM 后才能访问。请登录 NAS 管理界面后刷新本页。",
     reload:"刷新页面", connected:"已连接", disconnected:"未连接", loading:"读取中…",
@@ -298,6 +362,11 @@ const I18N = {
     bmcTitle:"BMC control", resetWarm:"Warm reset", resetCold:"Cold reset",
     resetTip:"Warm reset finishes in seconds and keeps BMC state; cold reset is like a BMC power cycle (about 30–60 s offline, fans may run at full speed meanwhile). The page reloads automatically afterwards.",
     resetting:"Resetting…", resetDone:"BMC reset done", resetBack:"BMC is back",
+    mode_curve:"Curve", tempSource:"Temp source", addPoint:"+ Point", saveCurve:"Save curve",
+    liveNow:"now", liveTarget:"target",
+    curveTip:"Curve = temperature→duty mapping (piecewise linear); the daemon evaluates it every poll and writes to BMC only when the target changes by ≥3%. Points must be monotonically non-decreasing with temperature.",
+    pollInterval:"Daemon poll interval (seconds, >=5)",
+    curveSaved:"Curve saved", srcChanged:"Temp source changed", curveInvalid:"Points must not decrease with temperature",
     duration:"Last read took", lastRead:"Last read",
     needLogin:"Please log in to DSM and reload this page.",
     reload:"Reload", connected:"Connected", disconnected:"Disconnected", loading:"Reading…",
@@ -369,12 +438,17 @@ function tempClass(v){
 }
 function modeLabel(mode){
   const key = {optimal: "mode_optimal", standard: "mode_standard",
-               full_speed: "mode_full", heavy_io: "mode_heavy"}[mode];
+               full_speed: "mode_full", heavy_io: "mode_heavy", curve: "mode_curve"}[mode];
   return key ? L[key] : mode;
 }
+let shownCurve = false;
 function renderMode(mode){
   document.querySelectorAll(".mode").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("dutyPanel").classList.toggle("show", mode === "full_speed");
+  const curveOn = mode === "curve";
+  $("curvePanel").classList.toggle("show", curveOn);
+  if (curveOn && !shownCurve){ renderCurveSources(); renderCurveEditor(); }
+  shownCurve = curveOn;
   $("modeHint").textContent = mode ? L.modeCur + " · " + modeLabel(mode) : "";
 }
 function emptyRow(tbody, colspan, text){
@@ -422,10 +496,15 @@ function renderTemps(temps){
     name.className = "name"; name.textContent = t.name; name.title = t.name;
     const val = document.createElement("td");
     val.className = "num";
-    const chip = document.createElement("span");
-    chip.className = "chip " + tempClass(t.value);
-    chip.textContent = t.value + " °C";
-    val.appendChild(chip);
+    if (t.value === null || t.value === undefined){
+      val.textContent = "—";
+      val.style.color = "var(--muted)";
+    } else {
+      const chip = document.createElement("span");
+      chip.className = "chip " + tempClass(t.value);
+      chip.textContent = t.value + " °C";
+      val.appendChild(chip);
+    }
     tr.append(name, val);
     body.appendChild(tr);
   });
@@ -452,14 +531,15 @@ function paintMeta(){
 }
 function renderStatus(s){
   lastStatus = s;
-  renderMode(s.fan_mode);
-  if (!s.fan_mode) $("modeHint").textContent = L.unknownMode;
+  renderMode(s.active_mode || s.fan_mode);
+  if (!s.active_mode && !s.fan_mode) $("modeHint").textContent = L.unknownMode;
   const d = s.duties || [];
   if (d[0] !== null && d[0] !== undefined){ $("duty0").value = d[0]; $("duty0Val").textContent = d[0] + "%"; }
   if (d[1] !== null && d[1] !== undefined){ $("duty1").value = d[1]; $("duty1Val").textContent = d[1] + "%"; }
   renderFans(s.fans || []);
   renderTemps(s.temps || []);
   renderEnv(s);
+  renderCurveLive(s);
 
   const banner = $("banner");
   if (!s.supported){ banner.className = "banner warn show"; $("bannerTxt").textContent = L.unsupported; }
@@ -491,7 +571,7 @@ modeButtons().forEach(btn => {
   btn.addEventListener("click", () => {
     modeButtons().forEach(b => b.disabled = true);
     api("set_mode", {body: {mode: btn.dataset.mode}})
-      .then(s => { renderStatus(s); nextIn = CFG.refresh_seconds; paintMeta(); toast(L.modeChanged, "ok"); })
+      .then(() => { fetchStatus(); nextIn = CFG.refresh_seconds; paintMeta(); toast(L.modeChanged, "ok"); })
       .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); fetchStatus(); })
       .finally(() => modeButtons().forEach(b => b.disabled = false));
   });
@@ -506,7 +586,7 @@ $("btnDuty").addEventListener("click", () => {
   busy(btn, true, L.updating);
   api("set_duty", {body: {zone: 0, percent: z0}})
     .then(() => api("set_duty", {body: {zone: 1, percent: z1}}))
-    .then(s => { renderStatus(s); nextIn = CFG.refresh_seconds; paintMeta(); toast(L.dutyChanged, "ok"); })
+    .then(() => { fetchStatus(); nextIn = CFG.refresh_seconds; paintMeta(); toast(L.dutyChanged, "ok"); })
     .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); fetchStatus(); })
     .finally(() => busy(btn, false));
 });
@@ -536,9 +616,121 @@ function bmcReset(kind){
 $("btnResetWarm").addEventListener("click", () => bmcReset("warm"));
 $("btnResetCold").addEventListener("click", () => bmcReset("cold"));
 
+/* ---------- 曲线编辑器（active_mode=curve 时可见） ---------- */
+function renderCurveSources(){
+  const s = lastStatus;
+  if (!s || !s.temp_sources) return;
+  ["0", "1"].forEach(i => {
+    const sel = $("src" + i);
+    const sig = s.temp_sources.map(t => t.id).join(",");
+    if (sel.dataset.sig !== sig){
+      sel.dataset.sig = sig;
+      sel.textContent = "";
+      s.temp_sources.forEach(t => {
+        const opt = document.createElement("option");
+        opt.value = t.id; opt.textContent = t.name;
+        sel.appendChild(opt);
+      });
+      sel.onchange = () => {
+        const body = {zones: {}};
+        body.zones["zone" + i] = {temp_source: sel.value};
+        api("config_put", {body: body})
+          .then(() => { toast(L.srcChanged, "ok"); fetchStatus(); })
+          .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); });
+      };
+    }
+    const z = (s.zones || {})["zone" + i] || {};
+    if (z.temp_source){
+      for (const opt of sel.options){ if (opt.value === z.temp_source){ sel.value = z.temp_source; break; } }
+    }
+  });
+}
+function pointRow(t, d){
+  const span = document.createElement("span");
+  span.className = "pt";
+  const mk = (cls, val, max) => {
+    const inp = document.createElement("input");
+    inp.type = "number"; inp.className = cls; inp.value = val;
+    inp.min = 0; inp.max = max; inp.step = 1;
+    return inp;
+  };
+  const ti = mk("pt-t", t, 120);
+  const arrow = document.createElement("span");
+  arrow.textContent = "°C →";
+  const di = mk("pt-d", d, 100);
+  const pct = document.createElement("span");
+  pct.textContent = "%";
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "pt-x"; x.textContent = "✕";
+  x.title = "删除";
+  x.addEventListener("click", () => span.remove());
+  span.append(ti, arrow, di, pct, x);
+  return span;
+}
+function renderCurveEditor(){
+  ["0", "1"].forEach(i => {
+    const box = $("pts" + i);
+    box.textContent = "";
+    const z = ((lastStatus || {}).zones || {})["zone" + i];
+    const curve = (z && z.curve) || [];
+    if (!curve.length){
+      const hint = document.createElement("span");
+      hint.className = "duty-tip";
+      hint.textContent = "—";
+      box.appendChild(hint);
+      return;
+    }
+    curve.forEach(p => box.appendChild(pointRow(p[0], p[1])));
+  });
+}
+function addPoint(i){
+  const box = $("pts" + i);
+  const rows = box.querySelectorAll(".pt");
+  let t = 30, d = 30;
+  if (rows.length){
+    const last = rows[rows.length - 1];
+    t = Math.min(120, (parseInt(last.querySelector(".pt-t").value, 10) || 0) + 10);
+    d = Math.min(100, (parseInt(last.querySelector(".pt-d").value, 10) || 0) + 10);
+  }
+  box.appendChild(pointRow(t, d));
+}
+function saveCurve(i){
+  const rows = $("pts" + i).querySelectorAll(".pt");
+  const pts = [];
+  for (const r of rows){
+    const t = parseFloat(r.querySelector(".pt-t").value);
+    const d = parseFloat(r.querySelector(".pt-d").value);
+    if (isNaN(t) || isNaN(d)) return toast(L.curveInvalid, "err");
+    pts.push([t, d]);
+  }
+  if (!pts.length) return toast(L.curveInvalid, "err");
+  pts.sort((a, b) => a[0] - b[0]);
+  for (let k = 1; k < pts.length; k++){
+    if (pts[k][1] < pts[k - 1][1]) return toast(L.curveInvalid, "err");
+  }
+  const body = {zones: {}};
+  body.zones["zone" + i] = {curve: pts};
+  api("config_put", {body: body})
+    .then(() => { toast(L.curveSaved, "ok"); fetchStatus(); })
+    .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); });
+}
+function renderCurveLive(s){
+  const zones = s.zones || {};
+  ["0", "1"].forEach(i => {
+    const z = zones["zone" + i] || {};
+    $("liveT" + i).textContent = (z.temp !== null && z.temp !== undefined) ? z.temp + " °C" : "—";
+    $("liveD" + i).textContent = (z.target_duty !== null && z.target_duty !== undefined) ? z.target_duty : "—";
+  });
+}
+$("addPt0").addEventListener("click", () => addPoint(0));
+$("saveCurve0").addEventListener("click", () => saveCurve(0));
+$("addPt1").addEventListener("click", () => addPoint(1));
+$("saveCurve1").addEventListener("click", () => saveCurve(1));
+
 /* ---------- 配置 ---------- */
 function fillConfig(c){
   $("f_refresh").value = c.refresh_seconds;
+  $("f_poll").value = c.poll_interval !== undefined ? c.poll_interval : 5;
   $("f_auto").checked = !!c.auto_refresh;
   $("f_warn").value = c.temp_warn_c;
   $("f_crit").value = c.temp_crit_c;
@@ -553,6 +745,7 @@ $("cfgForm").addEventListener("submit", ev => {
   busy(btn, true, L.saving);
   api("config_put", {body: {
     refresh_seconds: $("f_refresh").value,
+    poll_interval: $("f_poll").value,
     auto_refresh: $("f_auto").checked,
     temp_warn_c: $("f_warn").value,
     temp_crit_c: $("f_crit").value,
@@ -564,7 +757,7 @@ $("cfgForm").addEventListener("submit", ev => {
     .finally(() => busy(btn, false));
 });
 $("btnRestore").addEventListener("click", () => {
-  fillConfig({refresh_seconds: 10, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70});
+  fillConfig({refresh_seconds: 10, poll_interval: 5, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70});
   toast(L.restored, "ok");
 });
 

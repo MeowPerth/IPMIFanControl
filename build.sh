@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="新增 BMC 热/冷复位（配置页 BMC 控制）与 BMC 固件信息展示"
-BUILD="0008"
+CHANGELOG="守护进程：sysfs 实时读取 + 曲线调速（第五模式）；api.cgi 改为 daemon 代理"
+BUILD="0009"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"
@@ -42,6 +42,7 @@ done
 
 echo "==> 组装 package.tgz 内容"
 install -m 755 "$ROOT/src/bin/ipmitool"        "$STAGE/bin/ipmitool"
+install -m 755 "$ROOT/src/bin/ipmfan-daemon.py" "$STAGE/bin/ipmfan-daemon.py"
 install -m 755 "$ROOT/src/ui/api.cgi"          "$STAGE/ui/api.cgi"
 install -m 644 "$ROOT/src/ui/index.html"       "$STAGE/ui/index.html"
 install -m 644 "$ROOT/src/ui/config"           "$STAGE/ui/config"

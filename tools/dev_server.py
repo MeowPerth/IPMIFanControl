@@ -29,25 +29,42 @@ VAR_DIR = os.path.join(ROOT, "src", "var")
 TOKEN_PLACEHOLDER = "__IPMIFAN_TOKEN__"
 
 MOCK = {
+    "active_mode": "full_speed",
     "fan_mode": "full_speed",
     "duties": [45, 55],
     "fans": [
-        {"name": "FAN1", "rpm": 2320},
-        {"name": "FAN2", "rpm": 2280},
-        {"name": "FAN3", "rpm": 2290},
-        {"name": "FAN4", "rpm": 2210},
-        {"name": "FANA", "rpm": 1980},
+        {"name": "SYS_FAN3", "rpm": 1320, "raw": "fan1"},
+        {"name": "SYS_FAN1", "rpm": None, "raw": "fan2"},
+        {"name": "CPU_FAN1", "rpm": 2200, "raw": "fan3"},
+        {"name": "CPU_FAN2", "rpm": 1800, "raw": "fan4"},
+        {"name": "SYS_FAN2", "rpm": None, "raw": "fan5"},
     ],
     "temps": [
-        {"name": "CPU Temp", "value": 44},
-        {"name": "System Temp", "value": 33},
-        {"name": "Peripheral Temp", "value": 47},
-        {"name": "PCH Temp", "value": 52},
-        {"name": "VRM Temp", "value": 58},
-        {"name": "M.2 Temp", "value": 41},
+        {"id": "pkg", "name": "Package id 0", "value": 43.0},
+        {"id": "core0", "name": "Core 0", "value": 41.0},
+        {"id": "systin", "name": "SYSTIN", "value": 30.0},
+        {"id": "cputin", "name": "CPUTIN", "value": 24.0},
+        {"id": "auxtin0", "name": "AUXTIN0", "value": 26.0},
+        {"id": "auxtin2", "name": "AUXTIN2", "value": 35.0},
+        {"id": "peci", "name": "PECI Agent 0", "value": 42.0},
+        {"id": "pch", "name": "PCH_CHIP_CPU_MAX_TEMP", "value": 25.0},
+        {"id": "eth1", "name": "NIC MAC Temperature", "value": 62.0},
     ],
 }
-CONFIG = {"refresh_seconds": 10, "auto_refresh": True, "temp_warn_c": 50, "temp_crit_c": 70}
+CURVE0 = [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]
+CURVE1 = [[35, 30], [45, 45], [55, 60], [65, 80], [75, 100]]
+CONFIG = {
+    "poll_interval": 5,
+    "active_mode": "full_speed",
+    "refresh_seconds": 10,
+    "auto_refresh": True,
+    "temp_warn_c": 50,
+    "temp_crit_c": 70,
+    "zones": {
+        "zone0": {"temp_source": "pkg", "curve": [list(p) for p in CURVE0]},
+        "zone1": {"temp_source": "systin", "curve": [list(p) for p in CURVE1]},
+    },
+}
 
 
 def read_token():
@@ -59,19 +76,58 @@ def read_token():
         return ""
 
 
+def _interp(curve, temp):
+    if not curve:
+        return None
+    if temp <= curve[0][0]:
+        return curve[0][1]
+    if temp >= curve[-1][0]:
+        return curve[-1][1]
+    for (t1, d1), (t2, d2) in zip(curve, curve[1:]):
+        if t1 <= temp <= t2 and t2 != t1:
+            return d1 + (d2 - d1) * (temp - t1) / (t2 - t1)
+    return curve[-1][1]
+
+
 def mock_status():
     jitter = lambda v, n=2: v + random.randint(-n, n)
+    temps = [{"id": t["id"], "name": t["name"],
+              "value": jitter(t["value"], 1) if t["value"] is not None else None}
+             for t in MOCK["temps"]]
+    zones = {}
+    for i, zone in enumerate(("zone0", "zone1")):
+        cfgz = CONFIG["zones"][zone]
+        temp = next((t["value"] for t in temps if t["id"] == cfgz["temp_source"]), None)
+        target = _interp(cfgz["curve"], temp) if temp is not None else None
+        zones[zone] = {
+            "temp_source": cfgz["temp_source"],
+            "temp": temp,
+            "target_duty": int(round(target)) if target is not None else None,
+            "last_written": MOCK["duties"][i],
+            "curve": [list(p) for p in cfgz["curve"]],
+            "fans": ["CPU_FAN1", "CPU_FAN2"] if zone == "zone0" else ["SYS_FAN3"],
+            "rpm": [2200, 1800] if zone == "zone0" else [1300],
+        }
     return {
         "ok": True,
         "supported": True,
+        "active_mode": CONFIG["active_mode"],
         "fan_mode": MOCK["fan_mode"],
+        "bmc_mode_byte": "01",
         "duties": list(MOCK["duties"]),
-        "fans": [{"name": f["name"], "rpm": jitter(f["rpm"], 40)} for f in MOCK["fans"]],
-        "temps": [{"name": t["name"], "value": jitter(t["value"], 1)} for t in MOCK["temps"]],
+        "zones": zones,
+        "fans": [{"name": f["name"], "rpm": jitter(f["rpm"], 40) if f["rpm"] else None}
+                 for f in MOCK["fans"]],
+        "temps": temps,
+        "temp_sources": [{"id": t["id"], "name": t["name"]}
+                         for t in temps if t["value"] is not None],
         "bmc": {"manufacturer": "Supermicro", "firmware": "1.74"},
+        "ipmi_error": None,
         "ipmitool": "/var/packages/ipmifancontrol/target/bin/ipmitool",
         "spm_exec": True,
-        "duration_ms": random.randint(680, 940),
+        "poll_interval": CONFIG["poll_interval"],
+        "duration_ms": random.randint(3, 9),
+        "uptime_s": 3600,
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -147,18 +203,33 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True, "reset": kind,
                     "message": "Reset triggered via %s reset" % kind}
         if action == "config_put":
-            for key in CONFIG:
+            for key in ("poll_interval", "refresh_seconds", "temp_warn_c", "temp_crit_c"):
                 if key in payload:
                     try:
-                        CONFIG[key] = int(payload[key]) if key != "auto_refresh" else bool(payload[key])
+                        CONFIG[key] = max(0, int(float(payload[key])))
                     except (TypeError, ValueError):
                         return {"error": "%s 必须是整数" % key}
+            if "auto_refresh" in payload:
+                CONFIG["auto_refresh"] = bool(payload["auto_refresh"])
+            if payload.get("active_mode") in ("standard", "full_speed", "optimal",
+                                              "heavy_io", "curve"):
+                CONFIG["active_mode"] = payload["active_mode"]
+            zones = payload.get("zones")
+            if isinstance(zones, dict):
+                for zone in ("zone0", "zone1"):
+                    if isinstance(zones.get(zone), dict):
+                        CONFIG["zones"][zone].update(zones[zone])
             return {"ok": True, "config": CONFIG}
         if action == "set_mode":
-            if payload.get("mode") not in ("standard", "full_speed", "optimal", "heavy_io"):
-                return {"error": "未知的风扇模式：%s" % payload.get("mode")}
-            MOCK["fan_mode"] = payload["mode"]
-            return mock_status()
+            mode = payload.get("mode")
+            if mode == "curve":
+                CONFIG["active_mode"] = "curve"
+                return {"ok": True, "active_mode": "curve"}
+            if mode not in ("standard", "full_speed", "optimal", "heavy_io"):
+                return {"error": "未知的风扇模式：%s" % mode}
+            MOCK["fan_mode"] = mode
+            CONFIG["active_mode"] = mode
+            return {"ok": True, "active_mode": mode}
         if action == "set_duty":
             zone = int(payload.get("zone", -1))
             percent = int(payload.get("percent", -1))
