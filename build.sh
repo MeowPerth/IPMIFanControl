@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="维护者 / 发布者更新为 MeowPerth；套件名称统一为中文"
-BUILD="0007"
+CHANGELOG="新增 BMC 热/冷复位（配置页 BMC 控制）与 BMC 固件信息展示"
+BUILD="0008"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"

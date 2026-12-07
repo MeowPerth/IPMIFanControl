@@ -92,6 +92,15 @@ class ApiCgiTest(unittest.TestCase):
         data = self.call("", body, method="POST")
         self.assertIn("0-100", data.get("error", ""))
 
+    def test_bmc_reset_rejects_unknown_type(self):
+        body = b'action=bmc_reset&payload=%7B%22type%22%3A%22turbo%22%7D'
+        data = self.call("", body, method="POST")
+        self.assertIn("未知的复位类型", data.get("error", ""))
+
+    def test_bmc_reset_requires_post(self):
+        data = self.call("action=bmc_reset")
+        self.assertEqual(data.get("error"), "method not allowed")
+
 
 if __name__ == "__main__":
     unittest.main()

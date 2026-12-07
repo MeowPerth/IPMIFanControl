@@ -68,6 +68,7 @@ def mock_status():
         "duties": list(MOCK["duties"]),
         "fans": [{"name": f["name"], "rpm": jitter(f["rpm"], 40)} for f in MOCK["fans"]],
         "temps": [{"name": t["name"], "value": jitter(t["value"], 1)} for t in MOCK["temps"]],
+        "bmc": {"manufacturer": "Supermicro", "firmware": "1.74"},
         "ipmitool": "/var/packages/ipmifancontrol/target/bin/ipmitool",
         "spm_exec": True,
         "duration_ms": random.randint(680, 940),
@@ -139,6 +140,12 @@ class Handler(BaseHTTPRequestHandler):
             return mock_status()
         if action == "config":
             return {"ok": True, "config": CONFIG}
+        if action == "bmc_reset":
+            kind = (payload or {}).get("type") or "warm"
+            if kind not in ("warm", "cold"):
+                return {"error": "未知的复位类型：%s" % kind}
+            return {"ok": True, "reset": kind,
+                    "message": "Reset triggered via %s reset" % kind}
         if action == "config_put":
             for key in CONFIG:
                 if key in payload:

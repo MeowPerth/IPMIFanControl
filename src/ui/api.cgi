@@ -158,6 +158,8 @@ echo '==FAN_SDR=='
 __IPMITOOL__ sdr type Fan 2>&1
 echo '==TEMP_SDR=='
 __IPMITOOL__ sdr type Temp 2>&1
+echo '==MC_INFO=='
+__IPMITOOL__ mc info 2>&1
 """
 
 SET_ERROR_RE = re.compile(r"error|unable|invalid|failed|denied|unsupported|could not|no such file", re.I)
@@ -193,6 +195,21 @@ def _sections(script):
 def _first_byte(text):
     m = re.search(r"\b([0-9a-fA-F]{2})\b", text or "")
     return int(m.group(1), 16) if m else None
+
+
+def _parse_mc_info(text):
+    """从 `ipmitool mc info` 取厂商 / 固件版本，供「运行环境」卡展示。"""
+    out = {}
+    for line in (text or "").splitlines():
+        if ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if key == "Manufacturer Name":
+            out["manufacturer"] = value
+        elif key == "Firmware Revision":
+            out["firmware"] = value
+    return out
 
 
 def _parse_sdr(text, unit_pattern):
@@ -244,6 +261,7 @@ def read_all(set_cmd=""):
         "duties": duties,
         "fans": fans,
         "temps": temps,
+        "bmc": _parse_mc_info(sec.get("MC_INFO", "")),
         "ipmitool": ipmitool,
         "spm_exec": spm,
         "duration_ms": int((time.time() - started) * 1000),
@@ -345,7 +363,7 @@ def main():
     action = (merged.get("action") or [""])[0]
     ACTION[0] = action or "-"
 
-    if action not in ("status", "set_mode", "set_duty", "config", "config_put"):
+    if action not in ("status", "set_mode", "set_duty", "config", "config_put", "bmc_reset"):
         fail("unknown action: %s" % (action or "(empty)"))
         return
 
@@ -359,6 +377,25 @@ def main():
 
         elif action == "config":
             emit({"ok": True, "config": load_config()})
+
+        elif action == "bmc_reset":
+            if method != "POST":
+                return fail("method not allowed")
+            payload = parse_payload(raw, merged)
+            if not isinstance(payload, dict):
+                return fail("payload 必须是对象")
+            kind = payload.get("type") or "warm"
+            if kind not in ("warm", "cold"):
+                return fail("未知的复位类型：%s" % kind)
+            # 复位后 KCS 会短暂失联（warm 数秒 / cold 约 30-60s），
+            # 不在同一次调用里读回状态——由页面随后轮询 status 恢复。
+            sec, _, _ = _sections("echo '==RESET=='\n"
+                                  "__IPMITOOL__ mc reset %s 2>&1" % kind)
+            msg = (sec.get("RESET") or "").strip()
+            if msg and SET_ERROR_RE.search(msg):
+                return fail("BMC 复位失败：%s" % msg.splitlines()[0])
+            emit({"ok": True, "reset": kind,
+                  "message": msg or "Reset triggered via %s reset" % kind})
 
         elif action in ("set_mode", "set_duty", "config_put"):
             if method != "POST":

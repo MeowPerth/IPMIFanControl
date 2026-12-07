@@ -222,7 +222,18 @@ input:focus{outline:none;border-color:var(--accent)}
     </div>
 
     <div class="card">
+      <h2><span data-i18n="bmcTitle">BMC 控制</span></h2>
+      <div class="btnrow" style="margin-top:0">
+        <button type="button" id="btnResetWarm" data-i18n="resetWarm">热复位</button>
+        <button type="button" id="btnResetCold" data-i18n="resetCold">冷复位</button>
+      </div>
+      <div class="duty-tip" style="margin-top:10px" data-i18n="resetTip">热复位秒级完成、保留 BMC 运行状态；冷复位相当于 BMC 断电重启（约 30–60 秒不可用，期间风扇可能短暂全速）。复位后页面会自动重新读取。</div>
+    </div>
+
+    <div class="card">
       <h2><span data-i18n="runEnv">运行环境</span></h2>
+      <div class="kv"><span class="k">BMC</span>
+        <span class="v" id="envBmc">—</span></div>
       <div class="kv"><span class="k" data-i18n="ipmitool">ipmitool</span>
         <span class="v" id="envIpmitool">—</span></div>
       <div class="kv"><span class="k">spm-exec</span>
@@ -263,6 +274,9 @@ const I18N = {
     cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥5）",
     warnC:"温度告警阈值（°C）", critC:"温度危险阈值（°C）", autoRefresh:"自动刷新",
     save:"保存配置", restore:"恢复默认", runEnv:"运行环境", ipmitool:"ipmitool",
+    bmcTitle:"BMC 控制", resetWarm:"热复位", resetCold:"冷复位",
+    resetTip:"热复位秒级完成、保留 BMC 运行状态；冷复位相当于 BMC 断电重启（约 30–60 秒不可用，期间风扇可能短暂全速）。复位后页面会自动重新读取。",
+    resetting:"复位中…", resetDone:"BMC 已复位", resetBack:"BMC 已恢复",
     duration:"本次读取耗时", lastRead:"上次读取",
     needLogin:"需要登录 DSM 后才能访问。请登录 NAS 管理界面后刷新本页。",
     reload:"刷新页面", connected:"已连接", disconnected:"未连接", loading:"读取中…",
@@ -281,6 +295,9 @@ const I18N = {
     cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=5)",
     warnC:"Warning threshold (°C)", critC:"Critical threshold (°C)", autoRefresh:"Auto refresh",
     save:"Save", restore:"Restore defaults", runEnv:"Environment", ipmitool:"ipmitool",
+    bmcTitle:"BMC control", resetWarm:"Warm reset", resetCold:"Cold reset",
+    resetTip:"Warm reset finishes in seconds and keeps BMC state; cold reset is like a BMC power cycle (about 30–60 s offline, fans may run at full speed meanwhile). The page reloads automatically afterwards.",
+    resetting:"Resetting…", resetDone:"BMC reset done", resetBack:"BMC is back",
     duration:"Last read took", lastRead:"Last read",
     needLogin:"Please log in to DSM and reload this page.",
     reload:"Reload", connected:"Connected", disconnected:"Disconnected", loading:"Reading…",
@@ -414,6 +431,9 @@ function renderTemps(temps){
   });
 }
 function renderEnv(s){
+  const bmc = s.bmc || {};
+  $("envBmc").textContent = (bmc.manufacturer && bmc.firmware)
+    ? bmc.manufacturer + " · " + bmc.firmware : (bmc.manufacturer || "—");
   $("envIpmitool").textContent = s.ipmitool || "—";
   $("envSpm").textContent = s.spm_exec ? "OK" : "missing";
   $("envSpm").style.color = s.spm_exec ? "var(--ok)" : "var(--err)";
@@ -490,6 +510,31 @@ $("btnDuty").addEventListener("click", () => {
     .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); fetchStatus(); })
     .finally(() => busy(btn, false));
 });
+
+/* ---------- BMC 复位 ---------- */
+/* 复位期间 KCS 短暂失联：轮询 status 直到恢复（warm 秒级，cold 约 30–60s），
+   上限 90s 后交还给自动刷新兜底。 */
+function bmcReset(kind){
+  const btn = kind === "warm" ? $("btnResetWarm") : $("btnResetCold");
+  busy(btn, true, L.resetting);
+  setPill("busy", L.resetting);
+  api("bmc_reset", {body: {type: kind}})
+    .then(d => {
+      busy(btn, false);
+      toast(L.resetDone + "（" + d.reset + "）", "ok");
+      nextIn = null;                    // 暂停倒计时，由轮询负责恢复
+      let tries = 0;
+      const poll = setInterval(() => {
+        tries++;
+        fetchStatus(false);
+        if (lastStatus && lastStatus.supported){ clearInterval(poll); toast(L.resetBack, "ok"); }
+        else if (tries >= 18){ clearInterval(poll); nextIn = CFG.refresh_seconds; }
+      }, 5000);
+    })
+    .catch(e => { busy(btn, false); if (e.auth) return showAuth(); toast(e.message, "err"); });
+}
+$("btnResetWarm").addEventListener("click", () => bmcReset("warm"));
+$("btnResetCold").addEventListener("click", () => bmcReset("cold"));
 
 /* ---------- 配置 ---------- */
 function fillConfig(c){

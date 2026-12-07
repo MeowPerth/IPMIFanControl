@@ -51,8 +51,9 @@
 - **状态页**：顶部显示连接状态与自动刷新倒计时；「风扇模式」四个按钮一键切换；
   选中 **全速（Full Speed）** 时展开 Zone 0 / Zone 1 转速滑杆，点「应用转速」写入 BMC；
   下方两栏分别列出风扇名称/转速（横条为相对转速）与温度传感器读数（按阈值着色）
-- **配置页**：自动刷新间隔（≥5 s，可关闭）、温度告警/危险阈值、运行环境（ipmitool 路径、
-  spm-exec 是否就绪、上次读取耗时）
+- **配置页**：自动刷新间隔（≥5 s，可关闭）、温度告警/危险阈值、
+  **BMC 控制**（热复位 / 冷复位，页面内自动轮询等待 BMC 恢复）、
+  运行环境（BMC 厂商与固件版本、ipmitool 路径、spm-exec 是否就绪、上次读取耗时）
 - 配置文件保存后立即生效，无需重启套件
 
 | 模式 | IPMI 值 | 说明 |
@@ -89,9 +90,10 @@ DSM 桌面磁贴（src/ui/config 注册 MeowPerth.IPMIFanControl.AppInstance）
 
 | Action | 方法 | 说明 |
 |---|---|---|
-| `status` | GET | 模式、Zone 0/1 转速、风扇列表、温度列表、运行环境 |
+| `status` | GET | 模式、Zone 0/1 转速、风扇列表、温度列表、BMC 信息、运行环境 |
 | `set_mode` | POST | body `{"mode":"standard\|full_speed\|optimal\|heavy_io"}`，返回最新状态 |
 | `set_duty` | POST | body `{"zone":0\|1,"percent":0-100}`，返回最新状态 |
+| `bmc_reset` | POST | body `{"type":"warm\|cold"}`，复位 BMC（`ipmitool mc reset`）；复位期间不同步读回状态，由页面轮询恢复 |
 | `config` | GET | 读取界面配置 |
 | `config_put` | POST | 保存界面配置（字段白名单 + 范围收敛 + 阈值校验） |
 
