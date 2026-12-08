@@ -248,33 +248,6 @@ input:focus{outline:none;border-color:var(--accent)}
 
   <div class="panel" id="panel-config">
     <div class="card">
-      <h2><span data-i18n="cfgTitle">采集与告警</span></h2>
-      <form id="cfgForm" autocomplete="off">
-        <fieldset>
-          <legend data-i18n="fsPoll">采集</legend>
-          <div class="row2">
-            <div><label data-i18n="interval">自动刷新间隔（秒，≥1）</label>
-              <input type="number" id="f_refresh" min="1" max="3600" step="1"></div>
-            <div><label data-i18n="pollInterval">后台轮询间隔（秒，≥1）</label>
-              <input type="number" id="f_poll" min="1" max="3600" step="1"></div>
-          </div>
-          <div class="row2">
-            <div><label data-i18n="warnC">温度告警阈值（°C）</label>
-              <input type="number" id="f_warn" min="0" max="120" step="1"></div>
-            <div><label data-i18n="critC">温度危险阈值（°C）</label>
-              <input type="number" id="f_crit" min="0" max="150" step="1"></div>
-          </div>
-          <div class="check"><input type="checkbox" id="f_auto">
-            <span data-i18n="autoRefresh">自动刷新</span></div>
-        </fieldset>
-        <div class="btnrow" style="margin-top:0">
-          <button type="submit" class="primary" id="btnSave" data-i18n="save">保存配置</button>
-          <button type="button" id="btnRestore" data-i18n="restore">恢复默认</button>
-        </div>
-      </form>
-    </div>
-
-    <div class="card">
       <h2><span data-i18n="curveTitle">温度曲线</span>
         <span class="hint" data-i18n="curveHint">每 Zone 独立温度源与曲线点；变化 ≥3% 才写 BMC</span></h2>
       <div class="zone-box">
@@ -853,38 +826,10 @@ $("addPt1").addEventListener("click", () => addPoint(1));
 $("saveCurve1").addEventListener("click", () => saveCurve(1));
 
 /* ---------- 配置 ---------- */
-function fillConfig(c){
-  $("f_refresh").value = c.refresh_seconds;
-  $("f_poll").value = c.poll_interval !== undefined ? c.poll_interval : 1;
-  $("f_auto").checked = !!c.auto_refresh;
-  $("f_warn").value = c.temp_warn_c;
-  $("f_crit").value = c.temp_crit_c;
-}
 function loadConfig(){
-  api("config").then(d => { CFG = d.config; fillConfig(CFG); })
+  api("config").then(d => { CFG = d.config; })
     .catch(e => { if (e.auth) showAuth(); });
 }
-$("cfgForm").addEventListener("submit", ev => {
-  ev.preventDefault();
-  const btn = $("btnSave");
-  busy(btn, true, L.saving);
-  api("config_put", {body: {
-    refresh_seconds: $("f_refresh").value,
-    poll_interval: $("f_poll").value,
-    auto_refresh: $("f_auto").checked,
-    temp_warn_c: $("f_warn").value,
-    temp_crit_c: $("f_crit").value,
-  }}).then(d => {
-    CFG = d.config; fillConfig(CFG); nextIn = CFG.refresh_seconds;
-    if (lastStatus) renderTemps(lastStatus.temps || []);
-    toast(L.saved, "ok");
-  }).catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); })
-    .finally(() => busy(btn, false));
-});
-$("btnRestore").addEventListener("click", () => {
-  fillConfig({refresh_seconds: 1, poll_interval: 1, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70});
-  toast(L.restored, "ok");
-});
 
 /* ---------- 定时 ---------- */
 function tick(){
@@ -914,7 +859,7 @@ document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () =>
 /* ---------- boot ---------- */
 if (location.hash.replace("#", "") === "config") activateTab("config");
 api("config")
-  .then(d => { CFG = d.config; fillConfig(CFG); })
+  .then(d => { CFG = d.config; })
   .catch(e => { if (e.auth) showAuth(); })
   .finally(() => fetchStatus());
 </script>
