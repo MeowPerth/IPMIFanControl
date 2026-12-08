@@ -279,7 +279,7 @@ def read_sysfs():
 IPMI_INTERVAL = 5.0     # KCS 是慢通道：模式/duty 回读每 5s 一次（写入后立即强制刷新）
 DISK_INTERVAL = 30.0    # 盘温变化慢：每 30s 读一次 smart-log / attr194
 _DISK_CACHE = {"ts": -1e9, "disks": []}
-_IPMI_CACHE = {"ts": -1e9, "value": (None, [None, None], None)}
+_IPMI_CACHE = {"ts": -1e9, "value": (None, [None, None], {}, None)}
 
 
 def _parse_sata_temp(attr_line):
@@ -390,19 +390,52 @@ def _first_byte(text):
 
 
 def read_mode_duties():
-    """模式字节 + 两 zone duty（3 条 raw ≈30ms）。失败返回 (None,[None,None],err)。"""
+    """模式字节 + 两 zone duty + VRM 温度（4 条命令同一次 spm-exec ≈40ms）。
+
+    失败返回 (None, [None,None], {}, err)。VRM 温度来自 BMC SDR
+    （sysfs 看不到）：VRMCpu=CPU 供电、VRMAB/VRMCD=两组供电相位热敏。
+    """
     try:
         text = _run_ipmi(
             "echo ==M==\n__IT__ raw 0x30 0x45 0x00 2>&1\n"
             "echo ==D0==\n__IT__ raw 0x30 0x70 0x66 0x00 0x00 2>&1\n"
-            "echo ==D1==\n__IT__ raw 0x30 0x70 0x66 0x00 0x01 2>&1")
+            "echo ==D1==\n__IT__ raw 0x30 0x70 0x66 0x00 0x01 2>&1\n"
+            "echo ==V==\n__IT__ sdr type Temp 2>&1 | grep -i vrm")
     except RuntimeError as exc:
-        return None, [None, None], str(exc)
+        return None, [None, None], {}, str(exc)
     sections = _split_sections(text)
     mode = _first_byte(sections.get("M", ""))
     d0 = _first_byte(sections.get("D0", ""))
     d1 = _first_byte(sections.get("D1", ""))
-    return mode, [d0, d1], None
+    return mode, [d0, d1], _parse_vrm(sections.get("V", "")), None
+
+
+VRM_IDS = (("VRMCpu", "vrmcpu"), ("VRMAB", "vrmab"), ("VRMCD", "vrmcd"))
+
+
+def _parse_vrm(text):
+    """sdr type Temp 片段 → {vrmcpu: 37.0, ...}；解析不出的忽略。"""
+    out = {}
+    for line in (text or "").splitlines():
+        if "|" not in line:
+            continue
+        name, _, rest = line.partition("|")
+        m = re.search(r"(\d+(?:\.\d+)?)\s*degrees C", rest)
+        if not m:
+            continue
+        for key, vid in VRM_IDS:
+            if key.lower() in name.lower():
+                out[vid] = float(m.group(1))
+    return out
+
+
+def _vrm_temps(vrm):
+    out = []
+    for vid, name in (("vrmcpu", "VRMCpu Temp"), ("vrmab", "VRMAB Temp"),
+                      ("vrmcd", "VRMCD Temp")):
+        if vid in vrm:
+            out.append({"id": vid, "name": name, "value": vrm[vid]})
+    return out
 
 
 def write_duty(zone_index, percent):
@@ -572,7 +605,8 @@ def poll_once():
     if started - _IPMI_CACHE["ts"] >= IPMI_INTERVAL:
         _IPMI_CACHE["ts"] = started
         _IPMI_CACHE["value"] = read_mode_duties()
-    mode_byte, duties, ipmi_err = _IPMI_CACHE["value"]
+    mode_byte, duties, vrm, ipmi_err = _IPMI_CACHE["value"]
+    temps = temps + _vrm_temps(vrm)     # VRM 三温度进表 + 温度源下拉
     publish(build_status(fans, temps, mode_byte, duties, ipmi_err, started))
     curve_step(temps)
     return temps

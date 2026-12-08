@@ -360,6 +360,8 @@ const I18N = {
     colTemp:"温度", emptyFans:"未检测到风扇", emptyTemps:"未检测到温度",
     emptyDisks:"未检测到硬盘温度", tempsSys:"系统温度", tempsDisk:"硬盘温度",
     pkgLabel:"CPU 封装温度", coreLabel:"核心",
+    systinLabel:"系统/进风温度", cputinLabel:"插座区热敏（备用）", ethLabel:"网卡温度",
+    pchLabel:"PCH 芯片温度", vrmCpuLabel:"VRM·CPU供电", vrmAbLabel:"VRM·AB组", vrmCdLabel:"VRM·CD组",
     curveTitle:"温度曲线", curveHint:"每 Zone 独立温度源与曲线点；变化 ≥3% 才写 BMC",
     cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥1）",
     warnC:"温度告警阈值（°C）", critC:"温度危险阈值（°C）", autoRefresh:"自动刷新",
@@ -390,6 +392,8 @@ const I18N = {
     colTemp:"Temp", emptyFans:"No fans detected", emptyTemps:"No temperatures detected",
     emptyDisks:"No disk temperatures detected", tempsSys:"System temperatures", tempsDisk:"Disk temperatures",
     pkgLabel:"CPU Package Temperature", coreLabel:"Core",
+    systinLabel:"System / Intake", cputinLabel:"Socket-area thermistor (spare)", ethLabel:"NIC temperature",
+    pchLabel:"PCH chip", vrmCpuLabel:"VRM · CPU", vrmAbLabel:"VRM · AB", vrmCdLabel:"VRM · CD",
     curveTitle:"Temperature curve", curveHint:"Per-zone temp source & curve points; BMC written only on ≥3% change",
     cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=1)",
     warnC:"Warning threshold (°C)", critC:"Critical threshold (°C)", autoRefresh:"Auto refresh",
@@ -470,12 +474,23 @@ let bootCurveDone = false;
 let tempNames = {};
 function computeTempNames(temps){
   const names = {};
+  // 芯片/板级命名 → 人话（中英）；VRM 三温度来自 BMC SDR
+  const fixed = {
+    pkg: L.pkgLabel,
+    systin: L.systinLabel,
+    cputin: L.cputinLabel,
+    eth1: L.ethLabel,
+    pchchipcpumaxtemp: L.pchLabel,
+    vrmcpu: L.vrmCpuLabel,
+    vrmab: L.vrmAbLabel,
+    vrmcd: L.vrmCdLabel,
+  };
   const cores = (temps || []).filter(t => /^core\d+$/.test(t.id))
     .sort((a, b) => parseInt(a.id.slice(4), 10) - parseInt(b.id.slice(4), 10));
   cores.forEach((t, i) => { names[t.id] = L.coreLabel + " " + (i + 1); });
   (temps || []).forEach(t => {
     if (names[t.id] === undefined)
-      names[t.id] = (t.id === "pkg") ? L.pkgLabel : t.name;
+      names[t.id] = fixed[t.id] !== undefined ? fixed[t.id] : t.name;
   });
   return names;
 }
@@ -506,9 +521,12 @@ function layoutCards(){
 window.addEventListener("resize", layoutCards);
 
 /* ---------- 渲染 ---------- */
-function tempClass(v){
-  if (v >= CFG.temp_crit_c) return "err";
-  if (v >= CFG.temp_warn_c) return "warn";
+function tempClass(v, id){
+  // 网卡 MAC 正常就比板载热敏高一截：单独阈值 75/90，避免常橙
+  const warn = id === "eth1" ? 75 : CFG.temp_warn_c;
+  const crit = id === "eth1" ? 90 : CFG.temp_crit_c;
+  if (v >= crit) return "err";
+  if (v >= warn) return "warn";
   return "ok";
 }
 function modeLabel(mode){
@@ -560,10 +578,13 @@ function renderFans(fans){
     body.appendChild(tr);
   });
 }
+// 不进表/不进下拉：PECI 与封装温度重复；AUXTIN 辅助点（含空接）意义不明
+const HIDE_TEMPS = ["peci", "auxtin0", "auxtin1", "auxtin2", "auxtin3"];
 function renderTemps(temps){
   // 系统温度与硬盘温度分表显示；无读数（null）的传感器不显示
   const sensors = [], disks = [];
   (temps || []).forEach(t => {
+    if (HIDE_TEMPS.indexOf(t.id) >= 0) return;
     if (t.value === null || t.value === undefined) return;
     (String(t.id || "").indexOf("disk_") === 0 ? disks : sensors).push(t);
   });
@@ -587,7 +608,7 @@ function renderTempTable(body, countEl, temps, emptyMsg){
       val.style.color = "var(--muted)";
     } else {
       const chip = document.createElement("span");
-      chip.className = "chip " + tempClass(t.value);
+      chip.className = "chip " + tempClass(t.value, t.id);
       chip.textContent = t.value + " °C";
       val.appendChild(chip);
     }
@@ -703,11 +724,12 @@ function renderCurveSources(){
   if (!s || !s.temp_sources) return;
   ["0", "1"].forEach(i => {
     const sel = $("src" + i);
-    const sig = s.temp_sources.map(t => t.id).join(",");
+    const srcs = s.temp_sources.filter(t => HIDE_TEMPS.indexOf(t.id) < 0);
+    const sig = srcs.map(t => t.id).join(",");
     if (sel.dataset.sig !== sig){
       sel.dataset.sig = sig;
       sel.textContent = "";
-      s.temp_sources.forEach(t => {
+      srcs.forEach(t => {
         const opt = document.createElement("option");
         opt.value = t.id; opt.textContent = tempNames[t.id] || t.name;
         sel.appendChild(opt);

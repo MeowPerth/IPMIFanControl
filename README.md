@@ -121,6 +121,19 @@ DSM 桌面磁贴（src/ui/config 注册 MeowPerth.IPMIFanControl.AppInstance）
   温度对应关系（同刻读数比对）：BMC "System Temp"=SYSTIN、"Peripheral Temp"=CPUTIN、
   "PCH Temp"=PCH_CHIP_CPU_MAX_TEMP、"CPU Temp"≈PECI/coretemp；VRM 三温度为 BMC 独有。
 
+  sysfs 传感器释义（1.0.0-0015 起，UI 显示名 + 过滤规则）：
+
+  | 传感器 | 显示名 | 处理 |
+  |---|---|---|
+  | Package id 0 / Core N | CPU 封装温度 / 核心 N | die DTS，跟负载 |
+  | PECI Agent 0 | — | 隐藏（与封装温度重复） |
+  | SYSTIN | 系统/进风温度 | 板面热敏（≈BMC RT1） |
+  | CPUTIN | 插座区热敏（备用） | 实测不跟 CPU，非 die |
+  | AUXTIN0-3 | — | 隐藏（辅助点，意义不明） |
+  | PCH_CHIP_CPU_MAX_TEMP | PCH 芯片温度 | ↔ BMC "PCH Temp" |
+  | MAC Temperature | 网卡温度 | 单独阈值 75/90（本就比板载热） |
+  | VRMCpu/VRMAB/VRMCD | VRM·CPU供电 / ·AB组 / ·CD组 | BMC SDR 独有，daemon 加读；可作曲线温度源 |
+
 ## API（`src/ui/api.cgi`）
 
 恒返回 HTTP 200 + JSON，成败由 body 的 `error` 字段表达。daemon 在时全部经它代理；

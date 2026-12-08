@@ -97,6 +97,29 @@ class SataTempTest(unittest.TestCase):
         self.assertEqual(D._parse_sata_temp("194 T 0x1 042 042 000 a b -"), 42.0)
 
 
+class VrmParseTest(unittest.TestCase):
+    """BMC SDR 的 VRM 温度解析（sysfs 看不到，只能走 ipmitool sdr）。"""
+
+    SDR = ("VRMCpu Temp      | 10h | ok  |  3.1 | 37 degrees C\n"
+           "VRMAB Temp      | 12h | ok  |  7.18 | 40 degrees C\n"
+           "VRMCD Temp      | 13h | ok  |  7.19 | 23 degrees C\n")
+
+    def test_parses_all_three(self):
+        out = D._parse_vrm(self.SDR)
+        self.assertEqual(out, {"vrmcpu": 37.0, "vrmab": 40.0, "vrmcd": 23.0})
+
+    def test_missing_lines_ignored(self):
+        self.assertEqual(D._parse_vrm("VRMCpu Temp | 10h | ok | 3.1 | 37 degrees C"),
+                         {"vrmcpu": 37.0})
+
+    def test_garbage_ignored(self):
+        self.assertEqual(D._parse_vrm("no pipe here\nVRMAB Temp | x"), {})
+
+    def test_vrm_temps_shape(self):
+        out = D._vrm_temps({"vrmcpu": 37.0})
+        self.assertEqual(out, [{"id": "vrmcpu", "name": "VRMCpu Temp", "value": 37.0}])
+
+
 class SlugTest(unittest.TestCase):
     def test_special_labels(self):
         self.assertEqual(D._slug("Package id 0"), "pkg")
