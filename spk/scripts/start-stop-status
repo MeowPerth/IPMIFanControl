@@ -4,7 +4,8 @@
 # 1.0.0-0009 起有真正的后台守护进程（ipmfan-daemon.py）：
 #   · sysfs 实时读（风扇/温度）+ IPMI 模式/duty 读 + 曲线调速引擎
 #   · unix socket 供 api.cgi 代理
-# 本脚本以套件用户运行（conf/privilege run-as=package → sc-ipmifancontrol），
+# 本脚本以套件用户运行（conf/privilege run-as=package → sc-ipmifancontrol）；
+# synopkg 以 root 调用时 start 分支自我降权（su → 套件用户），见下。
 # 语义对齐 spksrc 通用脚本：PID 文件、TERM→20s→KILL、日志轮转。
 DNAME="${SYNOPKG_PKGNAME:-ipmifancontrol}"
 [ -n "${SYNOPKG_PKGVAR}" ] || SYNOPKG_PKGVAR="/var/packages/${DNAME}/var"
@@ -49,8 +50,15 @@ case "$1" in
         fi
         date >> "${LOG_FILE}"
         echo "Starting ${DNAME} daemon ..." >> "${LOG_FILE}"
-        ${SERVICE_COMMAND} >> "${LOG_FILE}" 2>&1 &
-        echo $! > "${PID_FILE}"
+        # synopkg 升级/启动以 root 跑本脚本；若 daemon 也成 root，unix socket
+        # 会带 root:root 挡回套件用户（CGI 连不上 → 降级）。这里自我降权：
+        if [ "$(id -un)" = "root" ] && id -un sc-ipmifancontrol >/dev/null 2>&1; then
+            su -s /bin/sh sc-ipmifancontrol -c \
+                "${SERVICE_COMMAND} >> '${LOG_FILE}' 2>&1 & echo \$! > '${PID_FILE}'"
+        else
+            ${SERVICE_COMMAND} >> "${LOG_FILE}" 2>&1 &
+            echo $! > "${PID_FILE}"
+        fi
         sleep 2
         if ! daemon_status; then
             echo "ERROR: ${DNAME} daemon failed to start" >> "${LOG_FILE}"

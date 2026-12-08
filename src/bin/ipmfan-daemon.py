@@ -364,33 +364,40 @@ def read_disks():
                 "%s -i %s 2>/dev/null | sed -n 's/^Device Model: *//p' | head -1\n"
                 "%s -A %s 2>/dev/null | grep -m1 '^194 '"
                 % (did, shlex.quote(SMARTCTL), dev, shlex.quote(SMARTCTL), dev))
-    try:
-        text = _run_script("\n".join(parts), "硬盘扫描")
-    except RuntimeError:
-        return []
-    sections = _split_sections(text)
+    def _scan(force_spm):
+        try:
+            text = _run_script("\n".join(parts), "硬盘扫描", force_spm=force_spm)
+        except RuntimeError:
+            return []
+        sections = _split_sections(text)
+        out = []
+        for did, _dev, _kind in devs:
+            lines = sections.get("DISK_" + did, "").splitlines()
+            model = lines[0].strip() if lines else ""
+            temp = _parse_sata_temp(lines[1]) if len(lines) > 1 else None
+            if _kind == "nvme" and len(lines) > 1:
+                try:
+                    temp = float(lines[1].strip())
+                except ValueError:
+                    temp = None
+            if temp is None:
+                continue
+            name = ("%s · %s" % (did, model)) if model else did
+            out.append({"id": "disk_" + did, "name": name, "value": temp})
+        return out
 
-    out = []
-    for did, _dev, _kind in devs:
-        lines = sections.get("DISK_" + did, "").splitlines()
-        model = lines[0].strip() if lines else ""
-        temp = _parse_sata_temp(lines[1]) if len(lines) > 1 else None
-        if _kind == "nvme" and len(lines) > 1:
-            try:
-                temp = float(lines[1].strip())
-            except ValueError:
-                temp = None
-        if temp is None:
-            continue
-        name = ("%s · %s" % (did, model)) if model else did
-        out.append({"id": "disk_" + did, "name": name, "value": temp})
-    return out
+    # 直读优先；一条都读不到时提权重试（smartctl 的 SAT 层 SCSI ioctl 需 root）
+    return _scan(False) or _scan(True)
 
 
 # --------------------------------------------------------------------------- IPMI
-def _run_script(script, what="脚本"):
-    """执行整段 sh（直读可用时免提权），返回 stdout 文本；失败抛 RuntimeError。"""
-    if DIRECT_IPMI:
+def _run_script(script, what="脚本", force_spm=False):
+    """执行整段 sh（直读可用时免提权），返回 stdout 文本；失败抛 RuntimeError。
+
+    force_spm=True 强制 spm-exec 提权：smartctl/nvme 的部分 ioctl（SAT 层
+    SCSI 透传）root-only，直读路读不全时由 read_disks 提权重试。
+    """
+    if DIRECT_IPMI and not force_spm:
         cmd = ["sh", "-c", script]
     elif SPM_EXEC:
         cmd = [SPM_EXEC, "sh", "-c", script]

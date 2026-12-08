@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="udev 放行 /dev/ipmi0 等直读（免 spm-exec）；盘温 30s→60s"
-BUILD="0020"
+CHANGELOG="硬盘温度回归修复：直读路 smartctl SAT ioctl 需 root → 读空时提权重试"
+BUILD="0021"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"
