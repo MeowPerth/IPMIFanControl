@@ -637,13 +637,14 @@ function renderEnv(s){
 }
 function renderStatus(s){
   lastStatus = s;
+  // 先算显示名：renderMode 可能立刻回调 renderCurveSources 建下拉选项
+  tempNames = computeTempNames(s.temps || []);
   renderMode(s.active_mode || s.fan_mode);
   if (!s.active_mode && !s.fan_mode) $("modeHint").textContent = L.unknownMode;
   const d = s.duties || [];
   if (d[0] !== null && d[0] !== undefined){ $("duty0").value = d[0]; $("duty0Val").textContent = d[0] + "%"; }
   if (d[1] !== null && d[1] !== undefined){ $("duty1").value = d[1]; $("duty1Val").textContent = d[1] + "%"; }
   renderFans(s.fans || []);
-  tempNames = computeTempNames(s.temps || []);
   renderTemps(s.temps || []);
   renderEnv(s);
   renderCurveLive(s);
