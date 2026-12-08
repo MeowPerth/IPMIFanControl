@@ -36,9 +36,12 @@
 - **自定义转速**：Full Speed 模式下分别设置 Zone 0（CPU_FAN1+CPU_FAN2）与
   Zone 1（SYS_FAN3）转速百分比
 - **温度阈值**：告警 / 危险阈值可配置，读数按阈值着色（默认 50 °C / 70 °C）
-- **硬盘温度（1.0.0-0010 起）**：NVMe 走 `nvme smart-log`、SATA 走 `smartctl` 属性 194，
+- **硬盘温度（1.0.0-0010 起）**：NVMe 走 `nvme smart-log`、SATA/SAS 走 `smartctl` 属性 194
+  （兼容 DSM 的 `sataN` 命名——直通卡接硬盘架时盘符是 `sata1…` 而非 `sdX`），
   与传感器一起显示在温度表，也可在曲线编辑器里选作曲线温度源
-  （`/dev/nvme*` 为 root-only，经 spm-exec 提权读取）
+  （`/dev/nvme*`、`/dev/sata*` 为 root-only，经 spm-exec 提权读取）
+- **1s 实时刷新（1.0.0-0011 起）**：温度/转速走 sysfs（微秒级），默认每秒刷新；
+  分层缓存——盘温 30s 一次、IPMI 回读 5s 一次（KCS 是慢通道），写入后立即强制回读
 - **零暴露端口**：不监听任何 TCP 端口；daemon 走 unix socket
 - **双通道认证**：DSM 会话（官方 `authenticate.cgi`）+ 安装期实例 token 兜底
 - **优雅降级**：daemon 不在时 `api.cgi` 回退为直读 ipmitool（旧行为）
@@ -69,7 +72,7 @@
     有读数的传感器）、编辑曲线点（加点 / 删点 / 保存），右侧实时显示
     「当前温度 → 目标占空比」；daemon 按曲线自动写 BMC，无需手动干预
   - 下方两栏列出风扇名称/转速（横条为相对转速）与温度传感器读数（按阈值着色）
-- **配置页**：自动刷新间隔与**后台轮询间隔**（daemon 读 sysfs+IPMI 的节奏，≥5 s）、
+- **配置页**：自动刷新间隔与**后台轮询间隔**（≥1 s；默认 1 s——sysfs 读取微秒级）、
   温度告警/危险阈值、**BMC 控制**（热/冷复位，页面内自动轮询等待恢复）、
   运行环境（BMC 厂商与固件、ipmitool 路径、spm-exec 就绪、上次读取耗时、daemon 运行时长）
 - 配置保存后 daemon 热加载（mtime 检测），无需重启套件
@@ -160,9 +163,9 @@ ipmitool mc info                               # BMC 厂商/固件（缓存 60s�
 
 ```json
 {
-  "poll_interval": 5,            // daemon 轮询间隔（秒）
+  "poll_interval": 1,            // daemon 轮询间隔（秒）；sysfs 微秒级，1s 无压力
   "active_mode": "full_speed",   // standard|full_speed|optimal|heavy_io|curve
-  "refresh_seconds": 10,         // 页面自动刷新（秒）
+  "refresh_seconds": 1,          // 页面自动刷新（秒）；读 daemon 内存缓存
   "auto_refresh": true,
   "temp_warn_c": 50,             // 告警阈值
   "temp_crit_c": 70,             // 危险阈值

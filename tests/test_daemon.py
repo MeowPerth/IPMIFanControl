@@ -74,6 +74,29 @@ class ValidateCurveTest(unittest.TestCase):
             D.validate_curve("nope")
 
 
+class SataTempTest(unittest.TestCase):
+    """smartctl attr194 行解析：Seagate 的 VALUE 是归一化值，RAW 才是真温度。"""
+
+    SEAGATE = ("194 Temperature_Celsius 0x0002 162 162 000 Old_age "
+               "Always - 37 (Min/Max 14/62)")
+    PLAIN = ("194 Temperature_Celsius 0x0022 037 059 000 Old_age "
+             "Always - 37 (0 15 0 0 0)")
+
+    def test_raw_preferred_over_normalized_value(self):
+        self.assertEqual(D._parse_sata_temp(self.SEAGATE), 37.0)
+
+    def test_plain_line(self):
+        self.assertEqual(D._parse_sata_temp(self.PLAIN), 37.0)
+
+    def test_unreasonable_values_rejected(self):
+        self.assertIsNone(D._parse_sata_temp(
+            "194 Temperature_Celsius 0x0002 999 999 000 Old_age Always - -"))
+
+    def test_short_line_falls_back_to_value(self):
+        # 只有 VALUE 列（无 RAW）时取 VALUE
+        self.assertEqual(D._parse_sata_temp("194 T 0x1 042 042 000 a b -"), 42.0)
+
+
 class SlugTest(unittest.TestCase):
     def test_special_labels(self):
         self.assertEqual(D._slug("Package id 0"), "pkg")

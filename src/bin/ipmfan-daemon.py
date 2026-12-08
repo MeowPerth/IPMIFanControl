@@ -47,9 +47,9 @@ FAN_NAME_MAP = {"fan1": "SYS_FAN3", "fan2": "SYS_FAN1", "fan3": "CPU_FAN1",
 ZONE_FANS = {"zone0": ("CPU_FAN1", "CPU_FAN2"), "zone1": ("SYS_FAN3",)}
 
 DEFAULT_CONFIG = {
-    "poll_interval": 5,               # daemon 轮询间隔（秒）
+    "poll_interval": 1,               # daemon 轮询间隔（秒）——sysfs 微秒级，1s 无压力
     "active_mode": "full_speed",      # standard|full_speed|optimal|heavy_io|curve
-    "refresh_seconds": 10,            # 页面自动刷新（秒，客户端用）
+    "refresh_seconds": 1,             # 页面自动刷新（秒，客户端用）——读 daemon 内存缓存
     "auto_refresh": True,
     "temp_warn_c": 50,
     "temp_crit_c": 70,
@@ -60,8 +60,8 @@ DEFAULT_CONFIG = {
                   "curve": [[35, 30], [45, 45], [55, 60], [65, 80], [75, 100]]},
     },
 }
-CONFIG_LIMITS = {"poll_interval": (5, 3600),
-                 "refresh_seconds": (5, 3600),
+CONFIG_LIMITS = {"poll_interval": (1, 3600),
+                 "refresh_seconds": (1, 3600),
                  "temp_warn_c": (0, 120),
                  "temp_crit_c": (0, 150)}
 
@@ -272,10 +272,33 @@ def read_sysfs():
 
 
 # --------------------------------------------------------------------------- 硬盘
-def read_disks():
-    """硬盘温度：NVMe 走 nvme smart-log，SATA 走 smartctl attribute 194。
+IPMI_INTERVAL = 5.0     # KCS 是慢通道：模式/duty 回读每 5s 一次（写入后立即强制刷新）
+DISK_INTERVAL = 30.0    # 盘温变化慢：每 30s 读一次 smart-log / attr194
+_DISK_CACHE = {"ts": -1e9, "disks": []}
+_IPMI_CACHE = {"ts": -1e9, "value": (None, [None, None], None)}
 
-    /dev/nvme* 是 root-only，优先经 spm-exec 提权（与 ipmitool 同链路）。
+
+def _parse_sata_temp(attr_line):
+    """smartctl attr194 行 → 温度。优先 RAW 首 token，其次 VALUE。
+
+    Seagate 的 VALUE 是归一化值（实测 SkyHawk VALUE=162 / RAW=37），
+    所以 RAW 更可信；两者都超出 0-90°C 时放弃该盘。
+    """
+    tok = attr_line.split()
+    for cand in (tok[9] if len(tok) > 9 else None, tok[3] if len(tok) > 3 else None):
+        if not cand:
+            continue
+        m = re.match(r"^(\d+)", cand)
+        if m and 0 < int(m.group(1)) <= 90:
+            return float(int(m.group(1)))
+    return None
+
+
+def read_disks():
+    """硬盘温度：NVMe 走 nvme smart-log，SATA/SAS 走 smartctl（属性 194）。
+
+    设备名兼容三种命名：nvmeNn1（内核 nvme）、sataN（DSM 对直通卡的命名）、
+    sdX（通用）。/dev/nvme* 与 /dev/sata* 多为 root-only，经 spm-exec 提权。
     返回 [{id, name, value}, ...]；无盘 / 读失败返回 []，不影响其余读数。
     """
     devs = []  # (id, dev, kind)
@@ -284,7 +307,7 @@ def read_disks():
             m = re.match(r"(nvme\d+)n\d+$", d)
             if m and os.path.exists("/dev/" + m.group(1)):
                 devs.append((m.group(1), "/dev/" + m.group(1), "nvme"))
-            elif re.match(r"sd[a-z]+$", d) and os.path.exists("/dev/" + d):
+            elif re.match(r"(sata\d+|sd[a-z]+)$", d) and os.path.exists("/dev/" + d):
                 devs.append((d, "/dev/" + d, "sata"))
     except OSError:
         return []
@@ -303,7 +326,7 @@ def read_disks():
             parts.append(
                 "echo ==DISK_%s==\n"
                 "%s -i %s 2>/dev/null | sed -n 's/^Device Model: *//p' | head -1\n"
-                "%s -A %s 2>/dev/null | awk '/^194 /{print $4; exit}'"
+                "%s -A %s 2>/dev/null | grep -m1 '^194 '"
                 % (did, shlex.quote(SMARTCTL), dev, shlex.quote(SMARTCTL), dev))
     try:
         text = _run_script("\n".join(parts), "硬盘扫描")
@@ -315,8 +338,8 @@ def read_disks():
     for did, _dev, _kind in devs:
         lines = sections.get("DISK_" + did, "").splitlines()
         model = lines[0].strip() if lines else ""
-        temp = None
-        if len(lines) > 1:
+        temp = _parse_sata_temp(lines[1]) if len(lines) > 1 else None
+        if _kind == "nvme" and len(lines) > 1:
             try:
                 temp = float(lines[1].strip())
             except ValueError:
@@ -537,8 +560,15 @@ def snapshot():
 def poll_once():
     started = time.time()
     fans, temps = read_sysfs()
-    temps = temps + read_disks()   # 硬盘温度并入温度表（也可作曲线温度源）
-    mode_byte, duties, ipmi_err = read_mode_duties()
+    # 分层缓存：sysfs 每轮都读（微秒级）；盘温 30s；IPMI 回读 5s（KCS 慢通道）
+    if started - _DISK_CACHE["ts"] >= DISK_INTERVAL:
+        _DISK_CACHE["ts"] = started
+        _DISK_CACHE["disks"] = read_disks()
+    temps = temps + _DISK_CACHE["disks"]
+    if started - _IPMI_CACHE["ts"] >= IPMI_INTERVAL:
+        _IPMI_CACHE["ts"] = started
+        _IPMI_CACHE["value"] = read_mode_duties()
+    mode_byte, duties, ipmi_err = _IPMI_CACHE["value"]
     publish(build_status(fans, temps, mode_byte, duties, ipmi_err, started))
     curve_step(temps)
     return temps
@@ -615,6 +645,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send({"ok": True, "active_mode": mode})
                 else:
                     self._send({"error": "未知的风扇模式：%s" % mode})
+                _IPMI_CACHE["ts"] = 0.0   # 写模式后立即回读，不等 5s 缓存
                 poll_once()
 
             elif path == "/set_duty":
@@ -630,6 +661,7 @@ class Handler(BaseHTTPRequestHandler):
                 write_duty(zone, percent)
                 LAST_WRITTEN["zone%d" % zone] = percent
                 self._send({"ok": True})
+                _IPMI_CACHE["ts"] = 0.0   # 写 duty 后立即回读
                 poll_once()
 
             elif path == "/bmc_reset":

@@ -259,10 +259,10 @@ input:focus{outline:none;border-color:var(--accent)}
         <fieldset>
           <legend data-i18n="fsPoll">采集</legend>
           <div class="row2">
-            <div><label data-i18n="interval">自动刷新间隔（秒，≥5）</label>
-              <input type="number" id="f_refresh" min="5" max="3600" step="1"></div>
-            <div><label data-i18n="pollInterval">后台轮询间隔（秒，≥5）</label>
-              <input type="number" id="f_poll" min="5" max="3600" step="1"></div>
+            <div><label data-i18n="interval">自动刷新间隔（秒，≥1）</label>
+              <input type="number" id="f_refresh" min="1" max="3600" step="1"></div>
+            <div><label data-i18n="pollInterval">后台轮询间隔（秒，≥1）</label>
+              <input type="number" id="f_poll" min="1" max="3600" step="1"></div>
           </div>
           <div class="row2">
             <div><label data-i18n="warnC">温度告警阈值（°C）</label>
@@ -330,7 +330,7 @@ const I18N = {
     zone1sub:"机箱 / 存储", applyDuty:"应用转速", dutyTip:"转速仅在全速模式下生效",
     fans:"风扇", temps:"温度", colName:"名称", colRpm:"转速", colSensor:"传感器",
     colTemp:"温度", emptyFans:"未检测到风扇", emptyTemps:"未检测到温度",
-    cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥5）",
+    cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥1）",
     warnC:"温度告警阈值（°C）", critC:"温度危险阈值（°C）", autoRefresh:"自动刷新",
     save:"保存配置", restore:"恢复默认", runEnv:"运行环境", ipmitool:"ipmitool",
     bmcTitle:"BMC 控制", resetWarm:"热复位", resetCold:"冷复位",
@@ -339,7 +339,7 @@ const I18N = {
     mode_curve:"曲线", tempSource:"温度源", addPoint:"＋ 加点", saveCurve:"保存曲线",
     liveNow:"当前", liveTarget:"目标",
     curveTip:"曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。点必须随温度单调不下降。",
-    pollInterval:"后台轮询间隔（秒，≥5）",
+    pollInterval:"后台轮询间隔（秒，≥1）",
     curveSaved:"曲线已保存", srcChanged:"温度源已切换", curveInvalid:"曲线点需随温度单调不下降",
     duration:"本次读取耗时", lastRead:"上次读取",
     needLogin:"需要登录 DSM 后才能访问。请登录 NAS 管理界面后刷新本页。",
@@ -356,7 +356,7 @@ const I18N = {
     zone1sub:"Chassis / Storage", applyDuty:"Apply duty", dutyTip:"Duty applies in full-speed mode",
     fans:"Fans", temps:"Temperatures", colName:"Name", colRpm:"Speed", colSensor:"Sensor",
     colTemp:"Temp", emptyFans:"No fans detected", emptyTemps:"No temperatures detected",
-    cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=5)",
+    cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=1)",
     warnC:"Warning threshold (°C)", critC:"Critical threshold (°C)", autoRefresh:"Auto refresh",
     save:"Save", restore:"Restore defaults", runEnv:"Environment", ipmitool:"ipmitool",
     bmcTitle:"BMC control", resetWarm:"Warm reset", resetCold:"Cold reset",
@@ -365,7 +365,7 @@ const I18N = {
     mode_curve:"Curve", tempSource:"Temp source", addPoint:"+ Point", saveCurve:"Save curve",
     liveNow:"now", liveTarget:"target",
     curveTip:"Curve = temperature→duty mapping (piecewise linear); the daemon evaluates it every poll and writes to BMC only when the target changes by ≥3%. Points must be monotonically non-decreasing with temperature.",
-    pollInterval:"Daemon poll interval (seconds, >=5)",
+    pollInterval:"Daemon poll interval (seconds, >=1)",
     curveSaved:"Curve saved", srcChanged:"Temp source changed", curveInvalid:"Points must not decrease with temperature",
     duration:"Last read took", lastRead:"Last read",
     needLogin:"Please log in to DSM and reload this page.",
@@ -525,7 +525,8 @@ function paintMeta(){
   if (!lastTs){ $("lastUpdate").textContent = "—"; return; }
   const time = lastTs.split(" ")[1] || lastTs;
   let text = L.updated.replace("%s", time);
-  if (CFG.auto_refresh && nextIn !== null && nextIn > 0) text += " · " + L.refreshIn.replace("%s", nextIn);
+  if (CFG.auto_refresh && nextIn !== null && nextIn > 0 && CFG.refresh_seconds > 1)
+    text += " · " + L.refreshIn.replace("%s", nextIn);
   else if (!CFG.auto_refresh) text += " · " + L.paused;
   $("lastUpdate").textContent = text;
 }
@@ -730,7 +731,7 @@ $("saveCurve1").addEventListener("click", () => saveCurve(1));
 /* ---------- 配置 ---------- */
 function fillConfig(c){
   $("f_refresh").value = c.refresh_seconds;
-  $("f_poll").value = c.poll_interval !== undefined ? c.poll_interval : 5;
+  $("f_poll").value = c.poll_interval !== undefined ? c.poll_interval : 1;
   $("f_auto").checked = !!c.auto_refresh;
   $("f_warn").value = c.temp_warn_c;
   $("f_crit").value = c.temp_crit_c;
@@ -757,7 +758,7 @@ $("cfgForm").addEventListener("submit", ev => {
     .finally(() => busy(btn, false));
 });
 $("btnRestore").addEventListener("click", () => {
-  fillConfig({refresh_seconds: 10, poll_interval: 5, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70});
+  fillConfig({refresh_seconds: 1, poll_interval: 1, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70});
   toast(L.restored, "ok");
 });
 

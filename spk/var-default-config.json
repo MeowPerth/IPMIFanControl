@@ -1,18 +1,64 @@
 {
-  "poll_interval": 5,
+  "poll_interval": 1,
   "active_mode": "full_speed",
-  "refresh_seconds": 10,
+  "refresh_seconds": 1,
   "auto_refresh": true,
   "temp_warn_c": 50,
   "temp_crit_c": 70,
   "zones": {
     "zone0": {
       "temp_source": "pkg",
-      "curve": [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]
+      "curve": [
+        [
+          30,
+          30
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          50,
+          55
+        ],
+        [
+          60,
+          65
+        ],
+        [
+          70,
+          85
+        ],
+        [
+          80,
+          100
+        ]
+      ]
     },
     "zone1": {
       "temp_source": "systin",
-      "curve": [[35, 30], [45, 45], [55, 60], [65, 80], [75, 100]]
+      "curve": [
+        [
+          35,
+          30
+        ],
+        [
+          45,
+          45
+        ],
+        [
+          55,
+          60
+        ],
+        [
+          65,
+          80
+        ],
+        [
+          75,
+          100
+        ]
+      ]
     }
   }
 }

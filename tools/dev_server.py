@@ -51,14 +51,16 @@ MOCK = {
         {"id": "eth1", "name": "NIC MAC Temperature", "value": 62.0},
         {"id": "disk_nvme0", "name": "nvme0 · MOCK NVMe SSD 2TB", "value": 38.0},
         {"id": "disk_nvme1", "name": "nvme1 · MOCK NVMe SSD 2TB", "value": 36.0},
+        {"id": "disk_sata1", "name": "sata1 · MOCK SATA HDD 4TB", "value": 37.0},
+        {"id": "disk_sata2", "name": "sata2 · MOCK SATA HDD 4TB", "value": 35.0},
     ],
 }
 CURVE0 = [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]
 CURVE1 = [[35, 30], [45, 45], [55, 60], [65, 80], [75, 100]]
 CONFIG = {
-    "poll_interval": 5,
+    "poll_interval": 1,
     "active_mode": "full_speed",
-    "refresh_seconds": 10,
+    "refresh_seconds": 1,
     "auto_refresh": True,
     "temp_warn_c": 50,
     "temp_crit_c": 70,
