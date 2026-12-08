@@ -89,6 +89,9 @@
 
 ## 工作原理
 
+> 完整组件图 + 五个流程示例（状态读 / 曲线写 / 配置热加载 / 切模式 / 降级链）见
+> [docs/architecture.md](docs/architecture.md)。
+
 ```
 DSM 桌面磁贴（src/ui/config 注册 MeowPerth.IPMIFanControl.AppInstance）
    └─ 应用窗口（src/ui/dsm-wrapper.js）→ iframe → /webman/3rdparty/ipmifancontrol/index.html
