@@ -32,11 +32,11 @@ MOCK = {
     "active_mode": "full_speed",
     "fan_mode": "full_speed",
     "duties": [45, 55],
-    "fans": [
-        {"name": "SYS_FAN3", "rpm": 1320, "raw": "fan1"},
-        {"name": "SYS_FAN1", "rpm": None, "raw": "fan2"},
+    "fans": [   # CPU 优先排序（与 daemon 一致）
         {"name": "CPU_FAN1", "rpm": 2200, "raw": "fan3"},
         {"name": "CPU_FAN2", "rpm": 1800, "raw": "fan4"},
+        {"name": "SYS_FAN3", "rpm": 1320, "raw": "fan1"},
+        {"name": "SYS_FAN1", "rpm": None, "raw": "fan2"},
         {"name": "SYS_FAN2", "rpm": None, "raw": "fan5"},
     ],
     "temps": [

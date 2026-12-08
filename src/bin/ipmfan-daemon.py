@@ -268,6 +268,10 @@ def read_sysfs():
                 label = "%s temp%d" % (name, i)
             temps.append({"id": _slug(label), "name": label,
                           "value": round(val / 1000.0, 1) if val > 0 else None})
+
+    # 风扇排序：CPU 风扇在前、SYS 在后（同组按名称）
+    fans.sort(key=lambda f: (0 if f["name"].startswith("CPU") else
+                             1 if f["name"].startswith("SYS") else 2, f["name"]))
     return fans, temps
 
 

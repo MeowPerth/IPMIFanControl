@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="温度表自适应瀑布布局；无读数的温度不显示"
-BUILD="0013"
+CHANGELOG="状态页去曲线提示文案；风扇 CPU 优先排序；温度显示名（CPU 封装温度/核心 N）"
+BUILD="0014"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"

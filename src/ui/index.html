@@ -215,7 +215,6 @@ input:focus{outline:none;border-color:var(--accent)}
               <span data-i18n="liveTarget">目标</span> <b id="sliveD1">—</b>%</span>
           </div>
         </div>
-        <div class="duty-tip" style="margin-top:10px" data-i18n="curveTip">曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。曲线编辑在「配置」页。</div>
       </div>
     </div>
 
@@ -360,6 +359,7 @@ const I18N = {
     fans:"风扇", temps:"温度", colName:"名称", colRpm:"转速", colSensor:"传感器",
     colTemp:"温度", emptyFans:"未检测到风扇", emptyTemps:"未检测到温度",
     emptyDisks:"未检测到硬盘温度", tempsSys:"系统温度", tempsDisk:"硬盘温度",
+    pkgLabel:"CPU 封装温度", coreLabel:"核心",
     curveTitle:"温度曲线", curveHint:"每 Zone 独立温度源与曲线点；变化 ≥3% 才写 BMC",
     cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥1）",
     warnC:"温度告警阈值（°C）", critC:"温度危险阈值（°C）", autoRefresh:"自动刷新",
@@ -389,6 +389,7 @@ const I18N = {
     fans:"Fans", temps:"Temperatures", colName:"Name", colRpm:"Speed", colSensor:"Sensor",
     colTemp:"Temp", emptyFans:"No fans detected", emptyTemps:"No temperatures detected",
     emptyDisks:"No disk temperatures detected", tempsSys:"System temperatures", tempsDisk:"Disk temperatures",
+    pkgLabel:"CPU Package Temperature", coreLabel:"Core",
     curveTitle:"Temperature curve", curveHint:"Per-zone temp source & curve points; BMC written only on ≥3% change",
     cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=1)",
     warnC:"Warning threshold (°C)", critC:"Critical threshold (°C)", autoRefresh:"Auto refresh",
@@ -464,6 +465,20 @@ let nextIn = null;
 let loading = false;
 let lastStatus = null;
 let bootCurveDone = false;
+
+/* ---------- 温度显示名：pkg→CPU 封装温度；core→核心 N（从 1 起编号） ---------- */
+let tempNames = {};
+function computeTempNames(temps){
+  const names = {};
+  const cores = (temps || []).filter(t => /^core\d+$/.test(t.id))
+    .sort((a, b) => parseInt(a.id.slice(4), 10) - parseInt(b.id.slice(4), 10));
+  cores.forEach((t, i) => { names[t.id] = L.coreLabel + " " + (i + 1); });
+  (temps || []).forEach(t => {
+    if (names[t.id] === undefined)
+      names[t.id] = (t.id === "pkg") ? L.pkgLabel : t.name;
+  });
+  return names;
+}
 
 /* ---------- 自适应瀑布：三张卡按高度贪心填入较矮列 ---------- */
 function layoutCards(){
@@ -562,7 +577,9 @@ function renderTempTable(body, countEl, temps, emptyMsg){
   temps.forEach(t => {
     const tr = document.createElement("tr");
     const name = document.createElement("td");
-    name.className = "name"; name.textContent = t.name; name.title = t.name;
+    name.className = "name";
+    name.textContent = tempNames[t.id] || t.name;
+    name.title = t.name;
     const val = document.createElement("td");
     val.className = "num";
     if (t.value === null || t.value === undefined){
@@ -596,6 +613,7 @@ function renderStatus(s){
   if (d[0] !== null && d[0] !== undefined){ $("duty0").value = d[0]; $("duty0Val").textContent = d[0] + "%"; }
   if (d[1] !== null && d[1] !== undefined){ $("duty1").value = d[1]; $("duty1Val").textContent = d[1] + "%"; }
   renderFans(s.fans || []);
+  tempNames = computeTempNames(s.temps || []);
   renderTemps(s.temps || []);
   renderEnv(s);
   renderCurveLive(s);
@@ -691,7 +709,7 @@ function renderCurveSources(){
       sel.textContent = "";
       s.temp_sources.forEach(t => {
         const opt = document.createElement("option");
-        opt.value = t.id; opt.textContent = t.name;
+        opt.value = t.id; opt.textContent = tempNames[t.id] || t.name;
         sel.appendChild(opt);
       });
       sel.onchange = () => {
@@ -779,8 +797,6 @@ function saveCurve(i){
 }
 function renderCurveLive(s){
   const zones = s.zones || {};
-  const names = {};
-  (s.temp_sources || []).forEach(t => { names[t.id] = t.name; });
   ["0", "1"].forEach(i => {
     const z = zones["zone" + i] || {};
     const tTxt = (z.temp !== null && z.temp !== undefined) ? z.temp + " °C" : "—";
@@ -791,7 +807,7 @@ function renderCurveLive(s){
     // 状态页曲线模式实时条
     $("sliveT" + i).textContent = tTxt;
     $("sliveD" + i).textContent = dTxt;
-    $("srcName" + i).textContent = names[z.temp_source] || z.temp_source || "—";
+    $("srcName" + i).textContent = tempNames[z.temp_source] || z.temp_source || "—";
     const f = (z.fans || []).join(" + ");
     if (f){
       $("zone" + i + "fans").textContent = f;
