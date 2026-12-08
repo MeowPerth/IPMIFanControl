@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="配置页移除采集与告警卡（间隔/阈值吃默认值）"
-BUILD="0018"
+CHANGELOG="IPMI tick 优化：VRM 按传感器编号读（640ms→60ms）+ 模式/duty 分层缓存；tick 979ms→~150ms"
+BUILD="0019"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"

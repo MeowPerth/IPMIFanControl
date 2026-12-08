@@ -288,10 +288,18 @@ def read_sysfs():
 
 
 # --------------------------------------------------------------------------- 硬盘
-IPMI_INTERVAL = 5.0     # KCS 是慢通道：模式/duty 回读每 5s 一次（写入后立即强制刷新）
-DISK_INTERVAL = 30.0    # 盘温变化慢：每 30s 读一次 smart-log / attr194
+IPMI_INTERVAL = 5.0      # 轮询节奏：sysfs 每轮；IPMI 块内再分层缓存
+DISK_INTERVAL = 30.0     # 盘温变化慢：每 30s 读一次 smart-log / attr194
+MODE_INTERVAL = 30.0     # 模式字节：只在我们写或 BMC 侧变 → 低频
+DUTY_INTERVAL = 15.0     # duty 回读：仅展示 → 低频
+VRM_DISCOVER = 600.0     # VRM 传感器编号发现：sdr 全量枚举一次 640ms，缓存 10min
 _DISK_CACHE = {"ts": -1e9, "disks": []}
-_IPMI_CACHE = {"ts": -1e9, "value": (None, [None, None], {}, None)}
+_MODE_CACHE = {"ts": -1e9, "value": None}
+_DUTY_CACHE = {"ts": -1e9, "value": [None, None]}
+_VRM_CACHE = {"ts": -1e9, "value": {}}
+_VRM_NUMS = {"ts": -1e9, "nums": {}}
+_VRM_IDS = (("VRMCpu", "vrmcpu"), ("VRMAB", "vrmab"), ("VRMCD", "vrmcd"))
+_IPMI_CACHE = {"ts": -1e9, "value": (None, [None, None], {}, None)}   # tick 结果缓存
 
 
 def _parse_sata_temp(attr_line):
@@ -401,28 +409,74 @@ def _first_byte(text):
     return int(m.group(1), 16) if m else None
 
 
-def read_mode_duties():
-    """模式字节 + 两 zone duty + VRM 温度（4 条命令同一次 spm-exec ≈40ms）。
+def _discover_vrm_nums():
+    """sdr 全量枚举（一次性 640ms）→ {vid: 传感器编号}；缓存 10min。
 
-    失败返回 (None, [None,None], {}, err)。VRM 温度来自 BMC SDR
-    （sysfs 看不到）：VRMCpu=CPU 供电、VRMAB/VRMCD=两组供电相位热敏。
+    编号即 SDR id（VRMCpu=10h 等）；之后每轮按编号 raw 读，20ms/条。
     """
     try:
-        text = _run_ipmi(
-            "echo ==M==\n__IT__ raw 0x30 0x45 0x00 2>&1\n"
-            "echo ==D0==\n__IT__ raw 0x30 0x70 0x66 0x00 0x00 2>&1\n"
-            "echo ==D1==\n__IT__ raw 0x30 0x70 0x66 0x00 0x01 2>&1\n"
-            "echo ==V==\n__IT__ sdr type Temp 2>&1 | grep -i vrm")
+        text = _run_ipmi("__IT__ sdr type Temp 2>&1")
+    except RuntimeError:
+        return _VRM_NUMS["nums"]
+    nums = {}
+    for line in text.splitlines():
+        if "|" not in line:
+            continue
+        name, _, rest = line.partition("|")
+        parts = [p.strip() for p in rest.split("|")]
+        for key, vid in _VRM_IDS:
+            if key.lower() in name.lower() and parts and \
+                    re.match(r"^[0-9a-fA-F]{1,2}h$", parts[0]):
+                nums[vid] = int(parts[0][:-1], 16)
+    if nums:
+        _VRM_NUMS.update({"nums": nums, "ts": time.time()})
+    return nums or _VRM_NUMS["nums"]
+
+
+def read_ipmi_tick():
+    """一次 spm-exec 读全 IPMI：模式字节（30s）/ 两 duty（15s）/ VRM 三传感器（每轮）。
+
+    KCS 每往返 ≈20ms：sdr 全量枚举要 640ms，按编号读只要 20ms/条——
+    故 VRM 用编号读保持实时，模式/duty 低频缓存（写入后强制刷新）。
+    整 tick ≈130-240ms（原 sdr 路 ≈980ms）。失败保留旧缓存并带 err。
+    """
+    now = time.time()
+    script = []
+    if _MODE_CACHE["value"] is None or now - _MODE_CACHE["ts"] >= MODE_INTERVAL:
+        script.append("echo ==M==\n__IT__ raw 0x30 0x45 0x00 2>&1")
+    if _DUTY_CACHE["value"][0] is None or now - _DUTY_CACHE["ts"] >= DUTY_INTERVAL:
+        script.append("echo ==D0==\n__IT__ raw 0x30 0x70 0x66 0x00 0x00 2>&1\n"
+                      "echo ==D1==\n__IT__ raw 0x30 0x70 0x66 0x00 0x01 2>&1")
+    nums = _VRM_NUMS["nums"]
+    if not nums or now - _VRM_NUMS["ts"] >= VRM_DISCOVER:
+        nums = _discover_vrm_nums()
+    for vid in ("vrmcpu", "vrmab", "vrmcd"):
+        if vid in nums:
+            script.append("echo ==V%s==\n__IT__ raw 0x04 0x2D 0x%02x 2>&1"
+                          % (vid.upper(), nums[vid]))
+    if not script:
+        return _MODE_CACHE["value"], _DUTY_CACHE["value"], _VRM_CACHE["value"], None
+    try:
+        text = _run_ipmi("\n".join(script))   # __IT__ 占位替换在 _run_ipmi 里
     except RuntimeError as exc:
-        return None, [None, None], {}, str(exc)
+        return (_MODE_CACHE["value"], _DUTY_CACHE["value"],
+                _VRM_CACHE["value"], str(exc))
     sections = _split_sections(text)
-    mode = _first_byte(sections.get("M", ""))
-    d0 = _first_byte(sections.get("D0", ""))
-    d1 = _first_byte(sections.get("D1", ""))
-    return mode, [d0, d1], _parse_vrm(sections.get("V", "")), None
-
-
-VRM_IDS = (("VRMCpu", "vrmcpu"), ("VRMAB", "vrmab"), ("VRMCD", "vrmcd"))
+    if "M" in sections:
+        _MODE_CACHE.update({"ts": now, "value": _first_byte(sections["M"])})
+    if "D0" in sections:
+        _DUTY_CACHE.update({"ts": now, "value": [
+            _first_byte(sections.get("D0", "")), _first_byte(sections.get("D1", ""))]})
+    vrm = dict(_VRM_CACHE["value"])
+    got = False
+    for vid in ("vrmcpu", "vrmab", "vrmcd"):
+        v = _first_byte(sections.get("V" + vid.upper(), ""))
+        if v is not None:
+            vrm[vid] = float(v)
+            got = True
+    if got:
+        _VRM_CACHE.update({"ts": now, "value": vrm})
+    return (_MODE_CACHE["value"], _DUTY_CACHE["value"], _VRM_CACHE["value"], None)
 
 
 def _parse_vrm(text):
@@ -435,7 +489,7 @@ def _parse_vrm(text):
         m = re.search(r"(\d+(?:\.\d+)?)\s*degrees C", rest)
         if not m:
             continue
-        for key, vid in VRM_IDS:
+        for key, vid in _VRM_IDS:
             if key.lower() in name.lower():
                 out[vid] = float(m.group(1))
     return out
@@ -628,7 +682,7 @@ def poll_once():
     temps = temps + _DISK_CACHE["disks"]
     if started - _IPMI_CACHE["ts"] >= IPMI_INTERVAL:
         _IPMI_CACHE["ts"] = started
-        _IPMI_CACHE["value"] = read_mode_duties()
+        _IPMI_CACHE["value"] = read_ipmi_tick()
     mode_byte, duties, vrm, ipmi_err = _IPMI_CACHE["value"]
     temps = temps + _vrm_temps(vrm)         # VRM 三温度进表 + 温度源下拉
     temps = temps + _disk_aggregates(temps)  # SATA 最高 / 平均温度
@@ -708,7 +762,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._send({"ok": True, "active_mode": mode})
                 else:
                     self._send({"error": "未知的风扇模式：%s" % mode})
-                _IPMI_CACHE["ts"] = 0.0   # 写模式后立即回读，不等 5s 缓存
+                _MODE_CACHE["ts"] = 0.0   # 写模式后立即回读
+                _DUTY_CACHE["ts"] = 0.0
                 poll_once()
 
             elif path == "/set_duty":
@@ -724,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
                 write_duty(zone, percent)
                 LAST_WRITTEN["zone%d" % zone] = percent
                 self._send({"ok": True})
-                _IPMI_CACHE["ts"] = 0.0   # 写 duty 后立即回读
+                _DUTY_CACHE["ts"] = 0.0   # 写 duty 后立即回读
                 poll_once()
 
             elif path == "/bmc_reset":

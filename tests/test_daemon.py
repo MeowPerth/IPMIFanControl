@@ -145,6 +145,41 @@ class DiskAggregateTest(unittest.TestCase):
         self.assertEqual(out[1]["value"], 40.0)
 
 
+class PollSmokeTest(unittest.TestCase):
+    """poll_once 全链路冒烟（sysfs/盘/IPMI 缓存分层）——捕获装配期 NameError。"""
+
+    def test_poll_once_runs_and_publishes(self):
+        temps = D.poll_once()
+        self.assertIsInstance(temps, list)
+        with D.STATE_LOCK:
+            self.assertIsNotNone(D.STATE["status"])
+            self.assertIn("temps", D.STATE["status"])
+
+    def test_read_ipmi_tick_degrades_without_bmc(self):
+        mode, duties, vrm, err = D.read_ipmi_tick()
+        self.assertIsInstance(duties, list)
+        self.assertIsInstance(vrm, dict)
+
+    def test_read_ipmi_tick_parses_vrm_sections(self):
+        """==VVRM*== 分节按 raw 字节解析（回归：section tag 带 V 前缀）。"""
+        import time as _t
+        orig = D._run_script
+        D._run_script = lambda script, what="": (
+            "==M==\n 01\n==D0==\n 2b\n==D1==\n 24\n"
+            "==VVRMCPU==\n 25 00 40\n==VVRMAB==\n 28 00 40\n==VVRMCD==\n 1e 00 40\n")
+        D._MODE_CACHE.update({"ts": -1e9, "value": None})
+        D._DUTY_CACHE.update({"ts": -1e9, "value": [None, None]})
+        D._VRM_NUMS.update({"nums": {"vrmcpu": 0x10, "vrmab": 0x12, "vrmcd": 0x13},
+                            "ts": _t.time()})
+        try:
+            mode, duties, vrm, err = D.read_ipmi_tick()
+        finally:
+            D._run_script = orig
+        self.assertEqual(mode, 0x01)
+        self.assertEqual(duties, [0x2B, 0x24])
+        self.assertEqual(vrm, {"vrmcpu": 37.0, "vrmab": 40.0, "vrmcd": 30.0})
+
+
 class SlugTest(unittest.TestCase):
     def test_special_labels(self):
         self.assertEqual(D._slug("Package id 0"), "pkg")
