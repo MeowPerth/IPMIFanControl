@@ -49,6 +49,8 @@ MOCK = {
         {"id": "peci", "name": "PECI Agent 0", "value": 42.0},
         {"id": "pch", "name": "PCH_CHIP_CPU_MAX_TEMP", "value": 25.0},
         {"id": "eth1", "name": "NIC MAC Temperature", "value": 62.0},
+        {"id": "disk_nvme0", "name": "nvme0 · MOCK NVMe SSD 2TB", "value": 38.0},
+        {"id": "disk_nvme1", "name": "nvme1 · MOCK NVMe SSD 2TB", "value": 36.0},
     ],
 }
 CURVE0 = [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]

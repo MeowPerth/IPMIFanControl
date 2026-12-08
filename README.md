@@ -36,6 +36,9 @@
 - **自定义转速**：Full Speed 模式下分别设置 Zone 0（CPU_FAN1+CPU_FAN2）与
   Zone 1（SYS_FAN3）转速百分比
 - **温度阈值**：告警 / 危险阈值可配置，读数按阈值着色（默认 50 °C / 70 °C）
+- **硬盘温度（1.0.0-0010 起）**：NVMe 走 `nvme smart-log`、SATA 走 `smartctl` 属性 194，
+  与传感器一起显示在温度表，也可在曲线编辑器里选作曲线温度源
+  （`/dev/nvme*` 为 root-only，经 spm-exec 提权读取）
 - **零暴露端口**：不监听任何 TCP 端口；daemon 走 unix socket
 - **双通道认证**：DSM 会话（官方 `authenticate.cgi`）+ 安装期实例 token 兜底
 - **优雅降级**：daemon 不在时 `api.cgi` 回退为直读 ipmitool（旧行为）
@@ -252,8 +255,10 @@ dev_server 默认返回**内置模拟数据**（一台超微主板的典型读�
   换主板可能需调整；未映射的接口显示为 FANn。
 - **Nuvoton PWM 通道无效**：本板风扇由 BMC 驱动，写 `pwm1–5`（sysfs）保持得住但风扇不跟随，
   故调速只走 IPMI raw。
-- **root 权限依赖**：`ipmitool` 需经 SimplePermissionManager 的 `spm-exec` 提权，
-  未授权时状态页会提示。
+- **root 权限依赖**：`ipmitool` 与硬盘扫描（`nvme` / `smartctl`）需经
+  SimplePermissionManager 的 `spm-exec` 提权，未授权时状态页会提示。
+- **smartctl 版本**：DSM 7 自带的 smartctl 6.5 读 NVMe SMART log 会失败（0x4002），
+  故 NVMe 盘用 `nvme smart-log`；SATA 盘两者皆可（取属性 194）。
 - 未申请 Synology 官方签名，手动安装时的"不受信任"提示属正常。
 
 ## 许可

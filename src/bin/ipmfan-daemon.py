@@ -106,6 +106,8 @@ def find_spm_exec():
 
 IPMITOOL = find_ipmitool()
 SPM_EXEC = find_spm_exec()
+NVME_CLI = "/usr/sbin/nvme"     # NVMe 盘温度（smartctl 6.5 读不了 NVMe log，0x4002）
+SMARTCTL = "/usr/bin/smartctl"  # SATA 盘温度（attribute 194）
 
 
 def log(line):
@@ -269,20 +271,90 @@ def read_sysfs():
     return fans, temps
 
 
+# --------------------------------------------------------------------------- 硬盘
+def read_disks():
+    """硬盘温度：NVMe 走 nvme smart-log，SATA 走 smartctl attribute 194。
+
+    /dev/nvme* 是 root-only，优先经 spm-exec 提权（与 ipmitool 同链路）。
+    返回 [{id, name, value}, ...]；无盘 / 读失败返回 []，不影响其余读数。
+    """
+    devs = []  # (id, dev, kind)
+    try:
+        for d in sorted(os.listdir("/sys/block")):
+            m = re.match(r"(nvme\d+)n\d+$", d)
+            if m and os.path.exists("/dev/" + m.group(1)):
+                devs.append((m.group(1), "/dev/" + m.group(1), "nvme"))
+            elif re.match(r"sd[a-z]+$", d) and os.path.exists("/dev/" + d):
+                devs.append((d, "/dev/" + d, "sata"))
+    except OSError:
+        return []
+    if not devs:
+        return []
+
+    parts = []
+    for did, dev, kind in devs:
+        if kind == "nvme":
+            parts.append(
+                "echo ==DISK_%s==\n"
+                "%s id-ctrl %s 2>/dev/null | sed -n 's/^mn *: *//p' | head -1\n"
+                "%s smart-log %s 2>/dev/null | awk '/^temperature/{print $3}'"
+                % (did, shlex.quote(NVME_CLI), dev, shlex.quote(NVME_CLI), dev))
+        else:
+            parts.append(
+                "echo ==DISK_%s==\n"
+                "%s -i %s 2>/dev/null | sed -n 's/^Device Model: *//p' | head -1\n"
+                "%s -A %s 2>/dev/null | awk '/^194 /{print $4; exit}'"
+                % (did, shlex.quote(SMARTCTL), dev, shlex.quote(SMARTCTL), dev))
+    try:
+        text = _run_script("\n".join(parts), "硬盘扫描")
+    except RuntimeError:
+        return []
+    sections = _split_sections(text)
+
+    out = []
+    for did, _dev, _kind in devs:
+        lines = sections.get("DISK_" + did, "").splitlines()
+        model = lines[0].strip() if lines else ""
+        temp = None
+        if len(lines) > 1:
+            try:
+                temp = float(lines[1].strip())
+            except ValueError:
+                temp = None
+        if temp is None:
+            continue
+        name = ("%s · %s" % (did, model)) if model else did
+        out.append({"id": "disk_" + did, "name": name, "value": temp})
+    return out
+
+
 # --------------------------------------------------------------------------- IPMI
-def _run_ipmi(script):
+def _run_script(script, what="脚本"):
     """一次 spm-exec 执行整段 sh，返回 stdout 文本；失败抛 RuntimeError。"""
-    if not IPMITOOL:
-        raise RuntimeError("未找到 ipmitool")
-    body = script.replace("__IT__", shlex.quote(IPMITOOL))
-    cmd = [SPM_EXEC, "sh", "-c", body] if SPM_EXEC else ["sh", "-c", body]
+    cmd = [SPM_EXEC, "sh", "-c", script] if SPM_EXEC else ["sh", "-c", script]
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=25)
     except subprocess.TimeoutExpired:
-        raise RuntimeError("ipmitool 超时（25s）：BMC 可能无响应")
+        raise RuntimeError("%s 超时（25s）" % what)
     except OSError as exc:
-        raise RuntimeError("无法启动 ipmitool：%s" % exc)
+        raise RuntimeError("无法执行%s：%s" % (what, exc))
     return proc.stdout.decode("utf-8", "replace")
+
+
+def _split_sections(text):
+    """按 ==TAG== 分节 → {tag: body}。"""
+    marks = list(re.finditer(r"^==(\w+)==$", text, flags=re.M))
+    sections = {}
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        sections[m.group(1)] = text[m.end():end].strip()
+    return sections
+
+
+def _run_ipmi(script):
+    if not IPMITOOL:
+        raise RuntimeError("未找到 ipmitool")
+    return _run_script(script.replace("__IT__", shlex.quote(IPMITOOL)), "ipmitool")
 
 
 def _first_byte(text):
@@ -299,11 +371,7 @@ def read_mode_duties():
             "echo ==D1==\n__IT__ raw 0x30 0x70 0x66 0x00 0x01 2>&1")
     except RuntimeError as exc:
         return None, [None, None], str(exc)
-    marks = list(re.finditer(r"^==([A-Z0-9]+)==$", text, flags=re.M))
-    sections = {}
-    for i, m in enumerate(marks):
-        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
-        sections[m.group(1)] = text[m.end():end].strip()
+    sections = _split_sections(text)
     mode = _first_byte(sections.get("M", ""))
     d0 = _first_byte(sections.get("D0", ""))
     d1 = _first_byte(sections.get("D1", ""))
@@ -469,6 +537,7 @@ def snapshot():
 def poll_once():
     started = time.time()
     fans, temps = read_sysfs()
+    temps = temps + read_disks()   # 硬盘温度并入温度表（也可作曲线温度源）
     mode_byte, duties, ipmi_err = read_mode_duties()
     publish(build_status(fans, temps, mode_byte, duties, ipmi_err, started))
     curve_step(temps)
