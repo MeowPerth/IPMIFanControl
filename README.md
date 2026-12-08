@@ -19,7 +19,7 @@
 
 ![深色主题](docs/screenshots/status-dark.png)
 
-曲线模式（每 Zone 独立温度源 + 可视化曲线编辑器）：
+曲线模式：状态页显示实时目标占空比，配置页编辑曲线：
 
 ![曲线模式](docs/screenshots/curve.png)
 

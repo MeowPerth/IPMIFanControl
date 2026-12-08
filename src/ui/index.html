@@ -76,6 +76,10 @@ h1 .logo{width:26px;height:26px;border-radius:7px;object-fit:contain;flex:none}
 .zone-head .zone-title b{font-size:13px}
 .zone-head .zone-sub{font-size:11px;color:var(--muted);margin-left:6px}
 .zone-head .src-lab{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin:0}
+.cstrip-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:9px 2px;border-top:1px solid var(--line);font-size:12px}
+.cstrip-row:first-child{border-top:none}
+.cstrip-row .zone-title{display:flex;gap:6px;align-items:baseline}
 .zone-head select{font:inherit;font-size:12px;color:var(--text);background:var(--card);
   border:1px solid var(--line);border-radius:6px;padding:4px 8px;cursor:pointer}
 .zone-head .live{margin-left:auto;font-size:12px;color:var(--muted)}
@@ -154,10 +158,6 @@ input:focus{outline:none;border-color:var(--accent)}
   <div class="top">
     <h1><img class="logo" src="images/icon_256.png" alt=""> <span data-i18n="title">IPMI 风扇控制</span>
       <span class="pill busy" id="svcPill">…</span></h1>
-    <div class="top-r">
-      <span class="meta" id="lastUpdate">—</span>
-      <button id="btnRefresh" data-i18n="refresh">刷新</button>
-    </div>
   </div>
 
   <div class="tabs" role="tablist">
@@ -200,35 +200,21 @@ input:focus{outline:none;border-color:var(--accent)}
         </div>
       </div>
       <div class="curve" id="curvePanel">
-        <div class="zone-box">
-          <div class="zone-head">
+        <div class="cstrip">
+          <div class="cstrip-row">
             <span class="zone-title"><b>Zone 0</b><span class="zone-sub" id="zone0fans">CPU_FAN1 + CPU_FAN2</span></span>
-            <label class="src-lab"><span data-i18n="tempSource">温度源</span>
-              <select id="src0"></select></label>
-            <span class="live"><span data-i18n="liveNow">当前</span> <b id="liveT0">—</b> →
-              <span data-i18n="liveTarget">目标</span> <b id="liveD0">—</b>%</span>
+            <span class="zone-sub" id="srcName0">—</span>
+            <span class="live"><span data-i18n="liveNow">当前</span> <b id="sliveT0">—</b> →
+              <span data-i18n="liveTarget">目标</span> <b id="sliveD0">—</b>%</span>
           </div>
-          <div class="pts" id="pts0"></div>
-          <div class="zone-foot">
-            <button type="button" id="addPt0" data-i18n="addPoint">＋ 加点</button>
-            <button type="button" class="primary" id="saveCurve0" data-i18n="saveCurve">保存曲线</button>
-          </div>
-        </div>
-        <div class="zone-box">
-          <div class="zone-head">
+          <div class="cstrip-row">
             <span class="zone-title"><b>Zone 1</b><span class="zone-sub" id="zone1fans">SYS_FAN3</span></span>
-            <label class="src-lab"><span data-i18n="tempSource">温度源</span>
-              <select id="src1"></select></label>
-            <span class="live"><span data-i18n="liveNow">当前</span> <b id="liveT1">—</b> →
-              <span data-i18n="liveTarget">目标</span> <b id="liveD1">—</b>%</span>
-          </div>
-          <div class="pts" id="pts1"></div>
-          <div class="zone-foot">
-            <button type="button" id="addPt1" data-i18n="addPoint">＋ 加点</button>
-            <button type="button" class="primary" id="saveCurve1" data-i18n="saveCurve">保存曲线</button>
+            <span class="zone-sub" id="srcName1">—</span>
+            <span class="live"><span data-i18n="liveNow">当前</span> <b id="sliveT1">—</b> →
+              <span data-i18n="liveTarget">目标</span> <b id="sliveD1">—</b>%</span>
           </div>
         </div>
-        <div class="duty-tip" data-i18n="curveTip">曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。点必须随温度单调不下降。</div>
+        <div class="duty-tip" style="margin-top:10px" data-i18n="curveTip">曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。曲线编辑在「配置」页。</div>
       </div>
     </div>
 
@@ -242,13 +228,22 @@ input:focus{outline:none;border-color:var(--accent)}
         </table>
       </div>
       <div class="card">
-        <h2><span data-i18n="temps">温度</span><span class="hint" id="tempCount"></span></h2>
+        <h2><span data-i18n="tempsSys">系统温度</span><span class="hint" id="tempCount"></span></h2>
         <table class="tbl">
           <thead><tr><th data-i18n="colSensor">传感器</th>
             <th class="num" data-i18n="colTemp">温度</th></tr></thead>
           <tbody id="tempBody"></tbody>
         </table>
       </div>
+    </div>
+
+    <div class="card">
+      <h2><span data-i18n="tempsDisk">硬盘温度</span><span class="hint" id="diskCount"></span></h2>
+      <table class="tbl">
+        <thead><tr><th data-i18n="colSensor">传感器</th>
+          <th class="num" data-i18n="colTemp">温度</th></tr></thead>
+        <tbody id="diskBody"></tbody>
+      </table>
     </div>
   </div>
 
@@ -278,6 +273,40 @@ input:focus{outline:none;border-color:var(--accent)}
           <button type="button" id="btnRestore" data-i18n="restore">恢复默认</button>
         </div>
       </form>
+    </div>
+
+    <div class="card">
+      <h2><span data-i18n="curveTitle">温度曲线</span>
+        <span class="hint" data-i18n="curveHint">每 Zone 独立温度源与曲线点；变化 ≥3% 才写 BMC</span></h2>
+      <div class="zone-box">
+        <div class="zone-head">
+          <span class="zone-title"><b>Zone 0</b><span class="zone-sub" id="zone0fansC">CPU_FAN1 + CPU_FAN2</span></span>
+          <label class="src-lab"><span data-i18n="tempSource">温度源</span>
+            <select id="src0"></select></label>
+          <span class="live"><span data-i18n="liveNow">当前</span> <b id="liveT0">—</b> →
+            <span data-i18n="liveTarget">目标</span> <b id="liveD0">—</b>%</span>
+        </div>
+        <div class="pts" id="pts0"></div>
+        <div class="zone-foot">
+          <button type="button" id="addPt0" data-i18n="addPoint">＋ 加点</button>
+          <button type="button" class="primary" id="saveCurve0" data-i18n="saveCurve">保存曲线</button>
+        </div>
+      </div>
+      <div class="zone-box">
+        <div class="zone-head">
+          <span class="zone-title"><b>Zone 1</b><span class="zone-sub" id="zone1fansC">SYS_FAN3</span></span>
+          <label class="src-lab"><span data-i18n="tempSource">温度源</span>
+            <select id="src1"></select></label>
+          <span class="live"><span data-i18n="liveNow">当前</span> <b id="liveT1">—</b> →
+            <span data-i18n="liveTarget">目标</span> <b id="liveD1">—</b>%</span>
+        </div>
+        <div class="pts" id="pts1"></div>
+        <div class="zone-foot">
+          <button type="button" id="addPt1" data-i18n="addPoint">＋ 加点</button>
+          <button type="button" class="primary" id="saveCurve1" data-i18n="saveCurve">保存曲线</button>
+        </div>
+      </div>
+      <div class="duty-tip" style="margin-top:10px" data-i18n="curveTip2">点必须随温度单调不下降；分段线性插值，越界取端点。</div>
     </div>
 
     <div class="card">
@@ -330,6 +359,8 @@ const I18N = {
     zone1sub:"机箱 / 存储", applyDuty:"应用转速", dutyTip:"转速仅在全速模式下生效",
     fans:"风扇", temps:"温度", colName:"名称", colRpm:"转速", colSensor:"传感器",
     colTemp:"温度", emptyFans:"未检测到风扇", emptyTemps:"未检测到温度",
+    emptyDisks:"未检测到硬盘温度", tempsSys:"系统温度", tempsDisk:"硬盘温度",
+    curveTitle:"温度曲线", curveHint:"每 Zone 独立温度源与曲线点；变化 ≥3% 才写 BMC",
     cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥1）",
     warnC:"温度告警阈值（°C）", critC:"温度危险阈值（°C）", autoRefresh:"自动刷新",
     save:"保存配置", restore:"恢复默认", runEnv:"运行环境", ipmitool:"ipmitool",
@@ -338,7 +369,8 @@ const I18N = {
     resetting:"复位中…", resetDone:"BMC 已复位", resetBack:"BMC 已恢复",
     mode_curve:"曲线", tempSource:"温度源", addPoint:"＋ 加点", saveCurve:"保存曲线",
     liveNow:"当前", liveTarget:"目标",
-    curveTip:"曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。点必须随温度单调不下降。",
+    curveTip:"曲线 = 温度→占空比映射（分段线性插值）；daemon 每轮询一次计算目标转速，变化 ≥3% 才写 BMC。曲线编辑在「配置」页。",
+    curveTip2:"点必须随温度单调不下降；分段线性插值，越界取端点。",
     pollInterval:"后台轮询间隔（秒，≥1）",
     curveSaved:"曲线已保存", srcChanged:"温度源已切换", curveInvalid:"曲线点需随温度单调不下降",
     duration:"本次读取耗时", lastRead:"上次读取",
@@ -356,6 +388,8 @@ const I18N = {
     zone1sub:"Chassis / Storage", applyDuty:"Apply duty", dutyTip:"Duty applies in full-speed mode",
     fans:"Fans", temps:"Temperatures", colName:"Name", colRpm:"Speed", colSensor:"Sensor",
     colTemp:"Temp", emptyFans:"No fans detected", emptyTemps:"No temperatures detected",
+    emptyDisks:"No disk temperatures detected", tempsSys:"System temperatures", tempsDisk:"Disk temperatures",
+    curveTitle:"Temperature curve", curveHint:"Per-zone temp source & curve points; BMC written only on ≥3% change",
     cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=1)",
     warnC:"Warning threshold (°C)", critC:"Critical threshold (°C)", autoRefresh:"Auto refresh",
     save:"Save", restore:"Restore defaults", runEnv:"Environment", ipmitool:"ipmitool",
@@ -364,7 +398,8 @@ const I18N = {
     resetting:"Resetting…", resetDone:"BMC reset done", resetBack:"BMC is back",
     mode_curve:"Curve", tempSource:"Temp source", addPoint:"+ Point", saveCurve:"Save curve",
     liveNow:"now", liveTarget:"target",
-    curveTip:"Curve = temperature→duty mapping (piecewise linear); the daemon evaluates it every poll and writes to BMC only when the target changes by ≥3%. Points must be monotonically non-decreasing with temperature.",
+    curveTip:"Curve = temperature→duty mapping (piecewise linear); the daemon evaluates it every poll and writes to BMC only when the target changes by ≥3%. Edit curves on the Settings tab.",
+    curveTip2:"Points must be monotonically non-decreasing with temperature; piecewise-linear interpolation, clamped at the ends.",
     pollInterval:"Daemon poll interval (seconds, >=1)",
     curveSaved:"Curve saved", srcChanged:"Temp source changed", curveInvalid:"Points must not decrease with temperature",
     duration:"Last read took", lastRead:"Last read",
@@ -424,11 +459,11 @@ function setPill(state, text){
 }
 
 /* ---------- state ---------- */
-let CFG = {refresh_seconds: 10, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70};
+let CFG = {refresh_seconds: 1, auto_refresh: true, temp_warn_c: 50, temp_crit_c: 70};
 let nextIn = null;
 let loading = false;
 let lastStatus = null;
-let lastTs = "";
+let bootCurveDone = false;
 
 /* ---------- 渲染 ---------- */
 function tempClass(v){
@@ -486,10 +521,18 @@ function renderFans(fans){
   });
 }
 function renderTemps(temps){
-  const body = $("tempBody");
+  // 系统温度与硬盘温度分表显示
+  const sensors = [], disks = [];
+  (temps || []).forEach(t => {
+    (String(t.id || "").indexOf("disk_") === 0 ? disks : sensors).push(t);
+  });
+  renderTempTable($("tempBody"), $("tempCount"), sensors, L.emptyTemps);
+  renderTempTable($("diskBody"), $("diskCount"), disks, L.emptyDisks);
+}
+function renderTempTable(body, countEl, temps, emptyMsg){
   body.textContent = "";
-  $("tempCount").textContent = temps.length ? "×" + temps.length : "";
-  if (!temps.length){ emptyRow(body, 2, L.emptyTemps); return; }
+  countEl.textContent = temps.length ? "×" + temps.length : "";
+  if (!temps.length){ emptyRow(body, 2, emptyMsg); return; }
   temps.forEach(t => {
     const tr = document.createElement("tr");
     const name = document.createElement("td");
@@ -518,17 +561,6 @@ function renderEnv(s){
   $("envSpm").style.color = s.spm_exec ? "var(--ok)" : "var(--err)";
   $("envDuration").textContent = (s.duration_ms || 0) + " ms";
   $("envTs").textContent = s.ts || "—";
-  lastTs = s.ts || "";
-  paintMeta();
-}
-function paintMeta(){
-  if (!lastTs){ $("lastUpdate").textContent = "—"; return; }
-  const time = lastTs.split(" ")[1] || lastTs;
-  let text = L.updated.replace("%s", time);
-  if (CFG.auto_refresh && nextIn !== null && nextIn > 0 && CFG.refresh_seconds > 1)
-    text += " · " + L.refreshIn.replace("%s", nextIn);
-  else if (!CFG.auto_refresh) text += " · " + L.paused;
-  $("lastUpdate").textContent = text;
 }
 function renderStatus(s){
   lastStatus = s;
@@ -541,6 +573,11 @@ function renderStatus(s){
   renderTemps(s.temps || []);
   renderEnv(s);
   renderCurveLive(s);
+  if (!bootCurveDone && s.temp_sources){
+    bootCurveDone = true;               // 首次状态到达后填充配置页曲线编辑器
+    renderCurveSources();
+    renderCurveEditor();
+  }
 
   const banner = $("banner");
   if (!s.supported){ banner.className = "banner warn show"; $("bannerTxt").textContent = L.unsupported; }
@@ -549,21 +586,19 @@ function renderStatus(s){
 }
 
 /* ---------- 数据 ---------- */
-function fetchStatus(manual){
+function fetchStatus(){
   if (loading) return;
   loading = true;
-  const btn = $("btnRefresh");
-  if (manual){ setPill("busy", L.loading); busy(btn, true, L.loading); }
-  api("status")
-    .then(s => { renderStatus(s); setPill("ok", L.connected); nextIn = CFG.refresh_seconds; paintMeta(); })
+  return api("status")
+    .then(s => { renderStatus(s); setPill("ok", L.connected); nextIn = CFG.refresh_seconds; })
     .catch(e => {
       if (e.auth){ showAuth(); return; }
       setPill("err", L.disconnected);
       $("banner").className = "banner err show";
       $("bannerTxt").textContent = e.message;
-      if (manual) toast(e.message, "err");
+      toast(e.message, "err");
     })
-    .finally(() => { loading = false; if (manual) busy(btn, false); });
+    .finally(() => { loading = false; });
 }
 
 /* ---------- 模式 & 转速 ---------- */
@@ -572,7 +607,7 @@ modeButtons().forEach(btn => {
   btn.addEventListener("click", () => {
     modeButtons().forEach(b => b.disabled = true);
     api("set_mode", {body: {mode: btn.dataset.mode}})
-      .then(() => { fetchStatus(); nextIn = CFG.refresh_seconds; paintMeta(); toast(L.modeChanged, "ok"); })
+      .then(() => { fetchStatus(); nextIn = CFG.refresh_seconds; toast(L.modeChanged, "ok"); })
       .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); fetchStatus(); })
       .finally(() => modeButtons().forEach(b => b.disabled = false));
   });
@@ -587,7 +622,7 @@ $("btnDuty").addEventListener("click", () => {
   busy(btn, true, L.updating);
   api("set_duty", {body: {zone: 0, percent: z0}})
     .then(() => api("set_duty", {body: {zone: 1, percent: z1}}))
-    .then(() => { fetchStatus(); nextIn = CFG.refresh_seconds; paintMeta(); toast(L.dutyChanged, "ok"); })
+    .then(() => { fetchStatus(); nextIn = CFG.refresh_seconds; toast(L.dutyChanged, "ok"); })
     .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); fetchStatus(); })
     .finally(() => busy(btn, false));
 });
@@ -712,15 +747,29 @@ function saveCurve(i){
   const body = {zones: {}};
   body.zones["zone" + i] = {curve: pts};
   api("config_put", {body: body})
-    .then(() => { toast(L.curveSaved, "ok"); fetchStatus(); })
+    .then(() => { toast(L.curveSaved, "ok"); fetchStatus().then(() => renderCurveEditor()); })
     .catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); });
 }
 function renderCurveLive(s){
   const zones = s.zones || {};
+  const names = {};
+  (s.temp_sources || []).forEach(t => { names[t.id] = t.name; });
   ["0", "1"].forEach(i => {
     const z = zones["zone" + i] || {};
-    $("liveT" + i).textContent = (z.temp !== null && z.temp !== undefined) ? z.temp + " °C" : "—";
-    $("liveD" + i).textContent = (z.target_duty !== null && z.target_duty !== undefined) ? z.target_duty : "—";
+    const tTxt = (z.temp !== null && z.temp !== undefined) ? z.temp + " °C" : "—";
+    const dTxt = (z.target_duty !== null && z.target_duty !== undefined) ? String(z.target_duty) : "—";
+    // 配置页编辑器实时读数
+    $("liveT" + i).textContent = tTxt;
+    $("liveD" + i).textContent = dTxt;
+    // 状态页曲线模式实时条
+    $("sliveT" + i).textContent = tTxt;
+    $("sliveD" + i).textContent = dTxt;
+    $("srcName" + i).textContent = names[z.temp_source] || z.temp_source || "—";
+    const f = (z.fans || []).join(" + ");
+    if (f){
+      $("zone" + i + "fans").textContent = f;
+      $("zone" + i + "fansC").textContent = f;
+    }
   });
 }
 $("addPt0").addEventListener("click", () => addPoint(0));
@@ -737,7 +786,7 @@ function fillConfig(c){
   $("f_crit").value = c.temp_crit_c;
 }
 function loadConfig(){
-  api("config").then(d => { CFG = d.config; fillConfig(CFG); paintMeta(); })
+  api("config").then(d => { CFG = d.config; fillConfig(CFG); })
     .catch(e => { if (e.auth) showAuth(); });
 }
 $("cfgForm").addEventListener("submit", ev => {
@@ -751,7 +800,7 @@ $("cfgForm").addEventListener("submit", ev => {
     temp_warn_c: $("f_warn").value,
     temp_crit_c: $("f_crit").value,
   }}).then(d => {
-    CFG = d.config; fillConfig(CFG); nextIn = CFG.refresh_seconds; paintMeta();
+    CFG = d.config; fillConfig(CFG); nextIn = CFG.refresh_seconds;
     if (lastStatus) renderTemps(lastStatus.temps || []);
     toast(L.saved, "ok");
   }).catch(e => { if (e.auth) return showAuth(); toast(e.message, "err"); })
@@ -766,7 +815,6 @@ $("btnRestore").addEventListener("click", () => {
 function tick(){
   if (nextIn === null || nextIn === undefined) return;
   nextIn = Math.max(0, nextIn - 1);
-  paintMeta();
   if (nextIn <= 0 && CFG.auto_refresh) fetchStatus();
 }
 setInterval(tick, 1000);
@@ -775,20 +823,23 @@ setInterval(tick, 1000);
 function activateTab(name){
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.tab === name));
   document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + name));
-  if (name === "config") loadConfig();
+  if (name === "config"){
+    loadConfig();
+    renderCurveSources();   // 温度源下拉来自 status.temp_sources
+    renderCurveEditor();
+  }
 }
 document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
   activateTab(t.dataset.tab);
   if (history.replaceState) history.replaceState(null, "", "#" + t.dataset.tab);
 }));
-$("btnRefresh").addEventListener("click", () => fetchStatus(true));
 
 /* ---------- boot ---------- */
 if (location.hash.replace("#", "") === "config") activateTab("config");
 api("config")
   .then(d => { CFG = d.config; fillConfig(CFG); })
   .catch(e => { if (e.auth) showAuth(); })
-  .finally(() => fetchStatus(true));
+  .finally(() => fetchStatus());
 </script>
 </body>
 </html>

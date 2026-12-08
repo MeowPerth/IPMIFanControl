@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="默认 1s 刷新（sysfs 实时）+ 分层缓存（IPMI 回读 5s / 盘温 30s）；SATA/SAS 盘（sataN）温度支持"
-BUILD="0011"
+CHANGELOG="UI 重构：去顶栏刷新/时间戳；温度拆分系统/硬盘两表；曲线编辑器移入配置页"
+BUILD="0012"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"
