@@ -362,6 +362,7 @@ const I18N = {
     pkgLabel:"CPU 封装温度", coreLabel:"核心",
     systinLabel:"系统/进风温度", cputinLabel:"插座区热敏（备用）", ethLabel:"网卡温度",
     pchLabel:"PCH 芯片温度", vrmCpuLabel:"VRM·CPU供电", vrmAbLabel:"VRM·AB组", vrmCdLabel:"VRM·CD组",
+    sataMaxLabel:"SATA 最高温度", sataAvgLabel:"SATA 平均温度",
     curveTitle:"温度曲线", curveHint:"每 Zone 独立温度源与曲线点；变化 ≥3% 才写 BMC",
     cfgTitle:"采集与告警", fsPoll:"采集", interval:"自动刷新间隔（秒，≥1）",
     warnC:"温度告警阈值（°C）", critC:"温度危险阈值（°C）", autoRefresh:"自动刷新",
@@ -394,6 +395,7 @@ const I18N = {
     pkgLabel:"CPU Package Temperature", coreLabel:"Core",
     systinLabel:"System / Intake", cputinLabel:"Socket-area thermistor (spare)", ethLabel:"NIC temperature",
     pchLabel:"PCH chip", vrmCpuLabel:"VRM · CPU", vrmAbLabel:"VRM · AB", vrmCdLabel:"VRM · CD",
+    sataMaxLabel:"SATA max", sataAvgLabel:"SATA avg",
     curveTitle:"Temperature curve", curveHint:"Per-zone temp source & curve points; BMC written only on ≥3% change",
     cfgTitle:"Polling & alerts", fsPoll:"Polling", interval:"Auto refresh (seconds, >=1)",
     warnC:"Warning threshold (°C)", critC:"Critical threshold (°C)", autoRefresh:"Auto refresh",
@@ -484,6 +486,8 @@ function computeTempNames(temps){
     vrmcpu: L.vrmCpuLabel,
     vrmab: L.vrmAbLabel,
     vrmcd: L.vrmCdLabel,
+    sata_max: L.sataMaxLabel,
+    sata_avg: L.sataAvgLabel,
   };
   const cores = (temps || []).filter(t => /^core\d+$/.test(t.id))
     .sort((a, b) => parseInt(a.id.slice(4), 10) - parseInt(b.id.slice(4), 10));
@@ -586,8 +590,13 @@ function renderTemps(temps){
   (temps || []).forEach(t => {
     if (HIDE_TEMPS.indexOf(t.id) >= 0) return;
     if (t.value === null || t.value === undefined) return;
-    (String(t.id || "").indexOf("disk_") === 0 ? disks : sensors).push(t);
+    const id = String(t.id || "");
+    if (id === "sata_max" || id === "sata_avg" || id.indexOf("disk_") === 0) disks.push(t);
+    else sensors.push(t);
   });
+  // SATA 汇总行排硬盘表最前
+  const rank = d => (d === "sata_max" ? 0 : d === "sata_avg" ? 1 : 2);
+  disks.sort((a, b) => rank(a.id) - rank(b.id));
   renderTempTable($("tempBody"), $("tempCount"), sensors, L.emptyTemps);
   renderTempTable($("diskBody"), $("diskCount"), disks, L.emptyDisks);
 }

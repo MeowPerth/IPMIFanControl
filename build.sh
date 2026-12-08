@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="温度表清理：隐藏 PECI/AUXTIN、改名进风/插座/PCH/网卡、VRM 三温度加回并可作曲线源"
-BUILD="0015"
+CHANGELOG="SATA 最高／平均温度（可作曲线源）；网卡温度排核心后；3008 卡温度调研"
+BUILD="0016"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"

@@ -56,6 +56,8 @@ MOCK = {
         {"id": "vrmcd", "name": "VRMCD Temp", "value": 26.0},
         {"id": "disk_sata1", "name": "sata1 · MOCK SATA HDD 4TB", "value": 37.0},
         {"id": "disk_sata2", "name": "sata2 · MOCK SATA HDD 4TB", "value": 35.0},
+        {"id": "sata_max", "name": "SATA max temp", "value": 37.0},
+        {"id": "sata_avg", "name": "SATA avg temp", "value": 36.0},
     ],
 }
 CURVE0 = [[30, 30], [40, 40], [50, 55], [60, 65], [70, 85], [80, 100]]

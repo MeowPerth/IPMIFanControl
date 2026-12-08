@@ -120,6 +120,31 @@ class VrmParseTest(unittest.TestCase):
         self.assertEqual(out, [{"id": "vrmcpu", "name": "VRMCpu Temp", "value": 37.0}])
 
 
+class DiskAggregateTest(unittest.TestCase):
+    """SATA 最高/平均温度汇总。"""
+
+    TEMPS = [{"id": "disk_sata1", "name": "a", "value": 37.0},
+             {"id": "disk_sata2", "name": "b", "value": 35.0},
+             {"id": "disk_nvme0", "name": "c", "value": 30.0},
+             {"id": "pkg", "name": "d", "value": None}]
+
+    def test_max_and_avg(self):
+        out = D._disk_aggregates(self.TEMPS)
+        self.assertEqual(out[0], {"id": "sata_max", "name": "SATA max temp", "value": 37.0})
+        self.assertEqual(out[1]["id"], "sata_avg")
+        self.assertAlmostEqual(out[1]["value"], 36.0)
+
+    def test_no_sata_empty(self):
+        self.assertEqual(D._disk_aggregates([self.TEMPS[2], self.TEMPS[3]]), [])
+
+    def test_null_values_ignored(self):
+        t = [{"id": "disk_sata1", "name": "a", "value": None},
+             {"id": "disk_sata2", "name": "b", "value": 40.0}]
+        out = D._disk_aggregates(t)
+        self.assertEqual(out[0]["value"], 40.0)
+        self.assertEqual(out[1]["value"], 40.0)
+
+
 class SlugTest(unittest.TestCase):
     def test_special_labels(self):
         self.assertEqual(D._slug("Package id 0"), "pkg")

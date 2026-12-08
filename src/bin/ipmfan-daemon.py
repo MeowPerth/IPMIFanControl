@@ -272,6 +272,18 @@ def read_sysfs():
     # 风扇排序：CPU 风扇在前、SYS 在后（同组按名称）
     fans.sort(key=lambda f: (0 if f["name"].startswith("CPU") else
                              1 if f["name"].startswith("SYS") else 2, f["name"]))
+
+    # 温度排序：封装 → 各核 → 网卡 → 其余板载（稳定排序，组内保持扫描序）
+    def _order(t):
+        tid = t.get("id") or ""
+        if tid == "pkg":
+            return 0
+        if tid.startswith("core"):
+            return 1
+        if tid == "eth1":
+            return 2
+        return 3
+    temps.sort(key=_order)
     return fans, temps
 
 
@@ -436,6 +448,18 @@ def _vrm_temps(vrm):
         if vid in vrm:
             out.append({"id": vid, "name": name, "value": vrm[vid]})
     return out
+
+
+def _disk_aggregates(temps):
+    """SATA 盘汇总：最高 / 平均温度（也进温度源下拉）。无 SATA 盘返回 []。"""
+    sata = [t["value"] for t in temps
+            if t["value"] is not None and
+            (t["id"].startswith("disk_sata") or t["id"].startswith("disk_sd"))]
+    if not sata:
+        return []
+    return [{"id": "sata_max", "name": "SATA max temp", "value": round(max(sata), 1)},
+            {"id": "sata_avg", "name": "SATA avg temp",
+             "value": round(sum(sata) / len(sata), 1)}]
 
 
 def write_duty(zone_index, percent):
@@ -606,7 +630,8 @@ def poll_once():
         _IPMI_CACHE["ts"] = started
         _IPMI_CACHE["value"] = read_mode_duties()
     mode_byte, duties, vrm, ipmi_err = _IPMI_CACHE["value"]
-    temps = temps + _vrm_temps(vrm)     # VRM 三温度进表 + 温度源下拉
+    temps = temps + _vrm_temps(vrm)         # VRM 三温度进表 + 温度源下拉
+    temps = temps + _disk_aggregates(temps)  # SATA 最高 / 平均温度
     publish(build_status(fans, temps, mode_byte, duties, ipmi_err, started))
     curve_step(temps)
     return temps

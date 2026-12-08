@@ -133,6 +133,11 @@ DSM 桌面磁贴（src/ui/config 注册 MeowPerth.IPMIFanControl.AppInstance）
   | PCH_CHIP_CPU_MAX_TEMP | PCH 芯片温度 | ↔ BMC "PCH Temp" |
   | MAC Temperature | 网卡温度 | 单独阈值 75/90（本就比板载热） |
   | VRMCpu/VRMAB/VRMCD | VRM·CPU供电 / ·AB组 / ·CD组 | BMC SDR 独有，daemon 加读；可作曲线温度源 |
+  | （派生） | SATA 最高温度 / SATA 平均温度 | 硬盘表内 SATA 盘汇总，排表首；可作曲线温度源 |
+
+  表内顺序：CPU 封装 → 各核 → **网卡** → 其余板载；风扇 CPU 优先、SYS 在后。
+  **3008 HBA 温度当前读不到**：机器无 storcli/megacli/sas3ircu，lsiutil 菜单无温度项，
+  mpt3sas 无 hwmon、BMC SDR 也不含它；如需要可像 ipmitool 一样内置 storcli64 再加一行。
 
 ## API（`src/ui/api.cgi`）
 
