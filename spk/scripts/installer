@@ -143,6 +143,28 @@ preinst ()
     exit 0
 }
 
+install_udev ()
+{
+    local rule="$SYNOPKG_PKGDEST/etc/udev/99-ipmifancontrol.rules"
+    [ -f "$rule" ] || return 0
+    mkdir -p /etc/udev/rules.d
+    install -m 644 "$rule" /etc/udev/rules.d/ 2>/dev/null || cp -f "$rule" /etc/udev/rules.d/
+    udevadm control --reload-rules 2>/dev/null
+    udevadm trigger 2>/dev/null
+    # 校验落盘（postinst 偶发命名空间 /etc 不落盘；daemon 启动时会回退 spm-exec）
+    if [ -f /etc/udev/rules.d/99-ipmifancontrol.rules ]; then
+        install_log "udev rule installed: /etc/udev/rules.d/99-ipmifancontrol.rules"
+    else
+        install_log "install_udev: rule not persisted in /etc (namespaced?); daemon falls back to spm-exec"
+    fi
+}
+
+remove_udev ()
+{
+    rm -f /etc/udev/rules.d/99-ipmifancontrol.rules
+    udevadm control --reload-rules 2>/dev/null
+}
+
 postinst ()
 {
     log_step postinst
@@ -152,7 +174,8 @@ postinst ()
     call_func inject_token
     call_func fix_modes
     call_func check_env
-    install_log "提示：首次使用请在 SimplePermissionManager 中授权本套件以 root 权限启动"
+    call_func install_udev
+    install_log "提示：若未装 udev 规则，请在 SimplePermissionManager 授权以 root 启动（否则回退 spm-exec）"
     exit 0
 }
 
@@ -166,6 +189,7 @@ preuninst ()
 postuninst ()
 {
     log_step postuninst
+    call_func remove_udev
     # 默认保留 ${SYNOPKG_PKGVAR}（配置文件），需彻底清除请手动删除
     exit 0
 }

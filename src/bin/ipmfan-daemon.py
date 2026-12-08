@@ -97,6 +97,18 @@ def find_ipmitool():
     return None
 
 
+def _direct_ipmi_ok():
+    """udev 放行后套件用户可直读直写 /dev/ipmi0 → 免 spm-exec 提权。"""
+    try:
+        with open("/dev/ipmi0", "rb+") as f:
+            return True
+    except OSError:
+        return False
+
+
+DIRECT_IPMI = _direct_ipmi_ok()
+
+
 def find_spm_exec():
     for path in SPM_EXEC_CANDIDATES:
         if os.path.isfile(path) and os.access(path, os.X_OK):
@@ -289,7 +301,7 @@ def read_sysfs():
 
 # --------------------------------------------------------------------------- 硬盘
 IPMI_INTERVAL = 5.0      # 轮询节奏：sysfs 每轮；IPMI 块内再分层缓存
-DISK_INTERVAL = 30.0     # 盘温变化慢：每 30s 读一次 smart-log / attr194
+DISK_INTERVAL = 60.0     # 盘温变化慢：每 60s 读一次 smart-log / attr194
 MODE_INTERVAL = 30.0     # 模式字节：只在我们写或 BMC 侧变 → 低频
 DUTY_INTERVAL = 15.0     # duty 回读：仅展示 → 低频
 VRM_DISCOVER = 600.0     # VRM 传感器编号发现：sdr 全量枚举一次 640ms，缓存 10min
@@ -377,8 +389,13 @@ def read_disks():
 
 # --------------------------------------------------------------------------- IPMI
 def _run_script(script, what="脚本"):
-    """一次 spm-exec 执行整段 sh，返回 stdout 文本；失败抛 RuntimeError。"""
-    cmd = [SPM_EXEC, "sh", "-c", script] if SPM_EXEC else ["sh", "-c", script]
+    """执行整段 sh（直读可用时免提权），返回 stdout 文本；失败抛 RuntimeError。"""
+    if DIRECT_IPMI:
+        cmd = ["sh", "-c", script]
+    elif SPM_EXEC:
+        cmd = [SPM_EXEC, "sh", "-c", script]
+    else:
+        cmd = ["sh", "-c", script]
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=25)
     except subprocess.TimeoutExpired:
@@ -654,6 +671,7 @@ def build_status(fans, temps, mode_byte, duties, ipmi_err, started):
         "ipmi_error": ipmi_err,
         "ipmitool": IPMITOOL,
         "spm_exec": bool(SPM_EXEC),
+        "direct_ipmi": DIRECT_IPMI,
         "poll_interval": CFG.get("poll_interval"),
         "duration_ms": int((time.time() - started) * 1000),
         "uptime_s": int(time.time() - START_TS),
@@ -827,6 +845,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log("daemon started (pid %d, poll=%ss, mode=%s)"
         % (os.getpid(), CFG.get("poll_interval"), CFG.get("active_mode")))
+    log("ipmi access: %s" % ("direct /dev/ipmi0 (udev)" if DIRECT_IPMI else "spm-exec"))
 
     # 启动即产一次状态
     poll_once()

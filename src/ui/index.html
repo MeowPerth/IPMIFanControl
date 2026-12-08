@@ -603,8 +603,8 @@ function renderEnv(s){
   $("envBmc").textContent = (bmc.manufacturer && bmc.firmware)
     ? bmc.manufacturer + " · " + bmc.firmware : (bmc.manufacturer || "—");
   $("envIpmitool").textContent = s.ipmitool || "—";
-  $("envSpm").textContent = s.spm_exec ? "OK" : "missing";
-  $("envSpm").style.color = s.spm_exec ? "var(--ok)" : "var(--err)";
+  $("envSpm").textContent = s.direct_ipmi ? "OK · direct" : (s.spm_exec ? "OK" : "missing");
+  $("envSpm").style.color = (s.direct_ipmi || s.spm_exec) ? "var(--ok)" : "var(--err)";
   $("envDuration").textContent = (s.duration_ms || 0) + " ms";
   $("envTs").textContent = s.ts || "—";
 }

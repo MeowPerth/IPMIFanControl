@@ -9,8 +9,8 @@ cd "$ROOT"
 
 PKG_NAME="ipmifancontrol"
 VERSION="1.0.0"
-CHANGELOG="IPMI tick 优化：VRM 按传感器编号读（640ms→60ms）+ 模式/duty 分层缓存；tick 979ms→~150ms"
-BUILD="0019"
+CHANGELOG="udev 放行 /dev/ipmi0 等直读（免 spm-exec）；盘温 30s→60s"
+BUILD="0020"
 # 内置 ipmitool 为 x86-64 ELF（动态链接 libc），因此只声明 x86 平台
 ARCH="apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntbap bromolow cedarview denverton epyc7002 geminilake geminilakenk grantley kvmx64 purley x86_64"
 SPK_ARCH="x86_64"
@@ -19,7 +19,7 @@ SPK_FILE="${ROOT}/dist/${PKG_NAME}_${SPK_ARCH}-dsm7_${VERSION}-${BUILD}.spk"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 STAGE="$WORK/stage"
-mkdir -p "$STAGE/bin" "$STAGE/ui/images" "$STAGE/var" \
+mkdir -p "$STAGE/bin" "$STAGE/ui/images" "$STAGE/var" "$STAGE/etc/udev" \
          "$WORK/scripts" "$WORK/conf" "$ROOT/dist"
 
 echo "==> 自检：Python CGI 语法 / JSON 文件"
@@ -49,6 +49,7 @@ install -m 644 "$ROOT/src/ui/config"           "$STAGE/ui/config"
 install -m 644 "$ROOT/src/ui/dsm-wrapper.js"   "$STAGE/ui/dsm-wrapper.js"
 install -m 644 "$ROOT/src/ui/images/"icon_*.png "$STAGE/ui/images/"
 install -m 644 "$ROOT/spk/var-default-config.json" "$STAGE/var/config.json"
+install -m 644 "$ROOT/spk/etc/udev/99-ipmifancontrol.rules" "$STAGE/etc/udev/99-ipmifancontrol.rules"
 
 echo "==> scripts / conf / 图标 / LICENSE"
 for f in installer start-stop-status preinst postinst preuninst postuninst preupgrade postupgrade; do
@@ -61,7 +62,7 @@ install -m 644 "$ROOT/PACKAGE_ICON_256.PNG"  "$WORK/PACKAGE_ICON_256.PNG"
 install -m 644 "$ROOT/LICENSE" "$WORK/LICENSE"
 
 echo "==> 生成 package.tgz（gzip，固定成员顺序）"
-( cd "$STAGE" && tar czf "$WORK/package.tgz" bin ui var )
+( cd "$STAGE" && tar czf "$WORK/package.tgz" bin ui var etc )
 
 CHECKSUM="$(md5sum "$WORK/package.tgz" | cut -d' ' -f1)"
 echo "==> package.tgz md5 = $CHECKSUM"

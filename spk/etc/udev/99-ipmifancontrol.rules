@@ -1,0 +1,6 @@
+# IPMI Fan Control：装后放行套件用户直读直写 BMC / NVMe / SATA 设备。
+# 有了它 daemon 不必每次 spm-exec 提权（省 ~70ms/次）；无此规则时自动回退 spm-exec。
+KERNEL=="ipmi0",      GROUP="ipmifancontrol", MODE="0660"
+KERNEL=="nvme[0-9]*", GROUP="ipmifancontrol", MODE="0660"
+KERNEL=="sata[0-9]*", GROUP="ipmifancontrol", MODE="0660"
+KERNEL=="sd[a-z]",    GROUP="ipmifancontrol", MODE="0660"

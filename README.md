@@ -39,7 +39,8 @@
 - **硬盘温度（1.0.0-0010 起）**：NVMe 走 `nvme smart-log`、SATA/SAS 走 `smartctl` 属性 194
   （兼容 DSM 的 `sataN` 命名——直通卡接硬盘架时盘符是 `sata1…` 而非 `sdX`），
   与传感器一起显示在温度表，也可在曲线编辑器里选作曲线温度源
-  （`/dev/nvme*`、`/dev/sata*` 为 root-only，经 spm-exec 提权读取）
+  （`/dev/ipmi0`、`/dev/nvme*`、`/dev/sata*` 经 udev 规则放行给套件用户直读；
+  无规则时回退 spm-exec 提权）
 - **1s 实时刷新（1.0.0-0011 起）**：温度/转速走 sysfs（微秒级），默认每秒刷新；
   分层缓存——盘温 30s 一次、IPMI 回读 5s 一次（KCS 是慢通道），写入后立即强制回读
 - **零暴露端口**：不监听任何 TCP 端口；daemon 走 unix socket
@@ -102,7 +103,7 @@ DSM 桌面磁贴（src/ui/config 注册 MeowPerth.IPMIFanControl.AppInstance）
                                └─ ipmfan-daemon.py（常驻）
                                       ├─ sysfs 读：/sys/class/hwmon（nct6792 风扇/温度、
                                       │            coretemp 每核、eth1 网卡）——微秒级
-                                      ├─ spm-exec → ipmitool raw 0x30 …（模式/duty 读写）
+                                      ├─ ipmitool raw 0x30 …（udev 放行后直读；否则 spm-exec 提权）
                                       └─ 曲线引擎：温度源 → 插值 → duty（≥3% 才写）
 ```
 
@@ -280,7 +281,9 @@ dev_server 默认返回**内置模拟数据**（一台超微主板的典型读�
 - **Nuvoton PWM 通道无效**：本板风扇由 BMC 驱动，写 `pwm1–5`（sysfs）保持得住但风扇不跟随，
   故调速只走 IPMI raw。
 - **root 权限依赖**：`ipmitool` 与硬盘扫描（`nvme` / `smartctl`）需经
-  SimplePermissionManager 的 `spm-exec` 提权，未授权时状态页会提示。
+  SimplePermissionManager 的 `spm-exec` 提权（降级路），未授权时状态页会提示。
+  1.0.0-0020 起 postinst 装 udev 规则（`99-ipmifancontrol.rules`）放行直读，
+  daemon 日志首行会写明走哪条路（`ipmi access: direct /dev/ipmi0 (udev)`）。
 - **smartctl 版本**：DSM 7 自带的 smartctl 6.5 读 NVMe SMART log 会失败（0x4002），
   故 NVMe 盘用 `nvme smart-log`；SATA 盘两者皆可（取属性 194）。
 - 未申请 Synology 官方签名，手动安装时的"不受信任"提示属正常。
